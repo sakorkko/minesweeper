@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base ./ && node offline.mjs",
-    "test": "node --test game.test.ts"
+    "test": "node --test"
   },
   "dependencies": {
     "@fontsource/jersey-10": "^5.3.1",

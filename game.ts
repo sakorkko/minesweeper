@@ -1,16 +1,16 @@
-import { attack, blocked, capacity, coreFloors, gates, hazardAt, instrumentsAt, isBoss, oxygenCost, payout, progression, wound, type Progress } from './progression.ts'
-import { around, cleared, generate, mine, random, reveal, solvable, type Board } from './board.ts'
+import { attack, bigChord, blocked, capacity, coreFloors, depthOf, hazardAt, instrumentsAt, isBoss, oxygenCost, payout, progression, strikeDelay, strikeInterval, wound, type Progress } from './progression.ts'
+import { around, cleared, generate, mine, random, reveal, solve, type Board } from './board.ts'
 
 export const tools = {
   scanner: { name: 'Echo Lens', cost: 0, text: 'Scan one safe tile each floor.', icon: 'scan' },
   helmet: { name: 'Iron Helm', cost: 15, text: 'Block one blast every five floors. Refreshes at each new depth.', icon: 'shield' },
-  compass: { name: 'Lodestone', cost: 30, text: 'Mark one hidden mine at the start of each floor.', icon: 'mark' },
+  compass: { name: 'Lodestone', cost: 30, text: 'Mark three hidden mines at the start of each floor.', icon: 'mark' },
 }
 export type Tool = keyof typeof tools
 export const cards = {
   armor: ['Blast', 'Blast Plating', 'Block the first blast on every even floor.', 'shield'],
   wave: ['Blast', 'Shockwave', 'Blasts uncover all adjacent safe, unflagged tiles.', 'mine'],
-  pay: ['Blast', 'Hazard Pay', 'Earn 2 extra crystals on each blast bounty.', 'gem'],
+  pay: ['Blast', 'Hazard Pay', 'Earn 1 extra crystal on each blast bounty.', 'gem'],
   sparks: ['Blast', 'Twin Fuses', 'The first blast each floor marks two hidden mines.', 'mark'],
   patch: ['Blast', 'Second Wind', 'Heal 1 heart every third blast you survive, including blocked hits.', 'heart'],
   spot: ['Precision', 'Spotter', 'Your first successful chord each floor marks a mine beside an open clue, if available.', 'mark'],
@@ -29,38 +29,34 @@ const stackable: Card[] = ['pay', 'sparks', 'combo', 'echo', 'triple', 'lens', '
 export const maxRank = (card: Card) => stackable.includes(card) ? 3 : 1
 export const rank = (r: Run, card: Card) => r.owned.filter(c => c === card).length
 
-const depthEnds = [5,20,40,60,70,80,90,100,120,140,160]
+const drafts = (floor: number) => floor <= 3 || floor % 5 === 3
 
-export function depthAt(floor: number) {
-  const index = depthEnds.findIndex(end => end >= floor)
-  if (index >= 0) return { number: index + 1, start: depthEnds[index] - 4, previous: depthEnds[index - 1] ?? 0 }
-  const start = floor - (floor - 1) % 5
-  return { number: depthEnds.length + Math.ceil((floor - 160) / 5), start, previous: start - 1 }
-}
-
-// Keep the original stop IDs so existing repairs and starting picks carry over.
-export const stops = Array.from({ length: 15 }, (_, i) => {
-  const floor = 11 + i * 10
-  const { start, previous } = depthAt(floor)
-  return { floor, landing: start, guardian: previous, cost: 15 * (i + 1), picks: Math.min(10, (i + 1) * 2) }
+// One stop at the start of each depth, with the cards a walker would have drafted on the way.
+export const stops = Array.from({ length: 10 }, (_, i) => {
+  const floor = 6 + i * 5
+  const picks = Array.from({ length: floor - 1 }, (_, i) => i + 1).filter(drafts).length
+  return { floor, cost: 20 * (i + 1), picks }
 })
 
-export function nextFloor(r: Run) {
-  return isBoss(r.floor) ? depthAt(r.floor + 1).start : r.floor + 1
-}
-
+const regions = [
+  { until: 10, name: 'Crystal Hollow' },
+  { until: 15, name: 'Deep Caverns' },
+  { until: 20, name: 'Abandoned Mines' },
+  { until: 30, name: 'Frozen Depths' },
+  { until: 40, name: 'Magma Chambers' },
+  { until: 45, name: 'The Abyss' },
+  { until: 55, name: 'The Core' },
+  { until: Infinity, name: 'Endless Dark' },
+]
 export function region(floor: number) {
-  if (floor <= 20) return 'Crystal Hollow'
-  if (floor <= 40) return 'Deep Caverns'
-  if (floor <= 60) return 'Abandoned Mines'
-  if (floor <= 80) return 'Frozen Depths'
-  if (floor <= 100) return 'Magma Chambers'
-  if (floor <= 125) return 'The Abyss'
-  if (floor <= 150) return 'The Core'
-  return 'Endless Dark'
+  const index = regions.findIndex(r => floor <= r.until)
+  return { index, name: regions[index].name }
 }
 
-type Phase = 'idle' | 'second' | 'lift' | 'checkpoint' | 'play' | 'draft' | 'camp' | 'next' | 'won' | 'lost'
+export const reward = (floor: number) => 1 + depthOf(floor)
+export const stash = (floor: number) => 2 + depthOf(floor)
+
+type Phase = 'idle' | 'lift' | 'checkpoint' | 'play' | 'draft' | 'camp' | 'next' | 'won' | 'lost'
 export type Run = ReturnType<typeof newRun>
 export type Profile = {
   meta: Progress,
@@ -69,52 +65,16 @@ export type Profile = {
   audio: { background: number, effects: number, mode: 'arcade' | 'lantern2' | 'shuffle' | 'ambience' }
 }
 
-// Preserve old boards and credit gates already passed before equipment existed.
-export function restore(p: Profile & { muted?: boolean, music?: boolean }) {
-  const r = p.run
-  r.width ??= 9
-  r.start ??= 1
-  r.picks ??= 0
-  p.repaired ??= []
-  const won = p.best > 0 || r.phase === 'won'
-  p.deepest ??= Math.max(r.floor, won ? 10 : 1)
-  p.cleared ??= Math.max(won ? 10 : 0, r.floor - Number(['play','lost'].includes(r.phase)))
-  const reached = Math.max(p.deepest, p.cleared + 1, ...p.repaired)
-  p.meta ??= progression(reached)
-  p.audio ??= { background: (p.music ?? !p.muted) ? 55 : 0, effects: p.muted ? 0 : 80, mode: 'arcade' }
-  const mix = p.audio
-  mix.mode ??= 'ambience' in mix && mix.ambience ? 'ambience' : 'arcade'
-  if ('ambience' in mix) delete mix.ambience
-  delete p.music
-  delete p.muted
-  if (Array.isArray(p.meta.gear)) {
-    const owned = p.meta.gear
-    p.meta.gear = progression(Math.max(p.deepest,p.cleared,...p.repaired)).gear
-    for (const g of gates) if (owned.includes(g.floor)) p.meta.gear[g.floor] = g.prices.length
-  }
-  if ('fast' in p) delete p.fast
-  if ('fast' in r) delete r.fast
-  if (isBoss(r.floor) && r.phase === 'next') r.phase = 'checkpoint'
-  r.partial ??= {}
-  r.spent ??= {}
-  r.air ??= capacity(p.meta)
-  r.actions ??= 0
-  r.revives ??= 0
-  r.rerolls ??= 0
-  r.second ??= false
-  r.hurt ??= r.paid
-  r.notice ??= ''
-  r.banked ??= r.haul
-  return p
-}
-
 export function repair(p: Profile, floor: number) {
   const stop = stops.find(s => s.floor === floor)
-  if (!stop || blocked(p.meta, floor) || p.cleared < stop.guardian || p.bank < stop.cost || p.repaired.includes(floor)) return false
+  if (!stop || blocked(p.meta, floor) || p.cleared < floor - 1 || p.bank < stop.cost || p.repaired.includes(floor)) return false
   p.bank -= stop.cost
   p.repaired.push(floor)
   return true
 }
+
+// Clues each instrument has to restore on a floor.
+export const hiddenClues = (floor: number) => (floor > 20 ? 6 : 2) + Number(isBoss(floor))
 
 // Use a separate stream so equipment never changes board generation or drafts.
 function obscure(board: Board, floor: number, seed: number) {
@@ -124,7 +84,7 @@ function obscure(board: Board, floor: number, seed: number) {
   const rng = { seed }
   const numbers = board.cells.flatMap((n,i) => n > 0 ? [i] : [])
   const opening = numbers.filter(i => board.cover[i] === 'open')
-  const count = (floor > 60 ? 5 : 2) + Number(isBoss(floor))
+  const count = hiddenClues(floor)
   // Show the rule immediately and favour clues that matter for deduction.
   for (let attempt = 0; attempt < 8; attempt++) {
     mask = {}
@@ -135,7 +95,7 @@ function obscure(board: Board, floor: number, seed: number) {
       const [i] = pool.splice(index,1)
       mask[i] = tools[k % tools.length].floor
     }
-    if (!solvable(board, mask)) break
+    if (!solve(board, mask).cleared) break
   }
   return mask
 }
@@ -143,7 +103,7 @@ function obscure(board: Board, floor: number, seed: number) {
 function floorState(floor: number, meta: Progress, board: Board, seed: number) {
   const partial = obscure(board,floor,seed)
   return { floor, ...board, partial, spent: {} as Record<number,number>, air: capacity(meta), actions: 0,
-    second: false, hurt: false, notice: '', chords: 0, dug: 0, hits: 0, paid: false, reward: 0 }
+    strikeIn: strikeInterval(floor), strikes: 0, hurt: false, notice: '', chords: 0, dug: 0, hits: 0, paid: false, reward: 0 }
 }
 
 export function charges(p: Profile, tool: number) {
@@ -154,8 +114,8 @@ export function reading(p: Profile, i: number) {
   const r = p.run
   const tool = r.partial[i]
   if (!tool || r.cover[i] !== 'open' || p.meta.gear[tool] === 3) return
-  if (tool === 20) return { tool, text: '?', label: 'Hidden number' }
-  if (tool === 40) {
+  if (tool === 10) return { tool, text: '?', label: 'Hidden number' }
+  if (tool === 15) {
     const high = Math.ceil(r.cells[i] / 2) * 2
     return { tool, text: `${high-1}–${high}`, label: `${high-1} or ${high} mines` }
   }
@@ -223,14 +183,15 @@ export function sandboxProfile(base: Profile, settings: SandboxSettings) {
 export function startRun(p: Profile, floor: number, seed: number) {
   const stop = stops.find(s => s.floor === floor)
   if (floor !== 1 && (!stop || blocked(p.meta, floor) || !p.repaired.includes(floor))) return false
-  floor = stop?.landing ?? 1
+  // Abandoning a run pays what dying would.
+  if (!['idle','won','lost'].includes(p.run.phase)) finish(p, 'lost')
   p.run = newRun(p.meta, p.tool, seed, floor, (stop?.picks ?? 0) + (p.meta.levels.start ?? 0))
   p.deepest = Math.max(p.deepest, floor)
   return true
 }
 
 export const damage = (r: Run) => isBoss(r.floor) ? 2 : 1
-export const bounty = (r: Run) => damage(r) * 2 + 2 * rank(r, 'pay')
+export const bounty = (r: Run) => 1 + rank(r, 'pay')
 
 function target(r: Run, eligible: (i: number) => boolean) {
   const pool = r.cells.flatMap((_, i) => r.cover[i] === 'closed' && eligible(i) ? [i] : [])
@@ -281,7 +242,7 @@ export function reroll(r: Run) {
 
 function finish(p: Profile, outcome: 'won' | 'lost') {
   p.run.phase = outcome
-  p.run.banked = payout(p)
+  p.run.banked = payout(p, outcome)
   p.bank += p.run.banked
   if (outcome === 'won') p.best = Math.max(p.best, p.run.banked)
 }
@@ -290,10 +251,6 @@ function settle(p: Profile) {
   const r = p.run
   if (r.hp <= 0) return finish(p, 'lost')
   if (!cleared(r)) return
-  if (r.floor === 30 && !r.second) {
-    r.phase = 'second'
-    return
-  }
   const hazard = hazardAt(p.meta, r.floor)
   if (hazard?.hit) {
     wound(r, 1, hazard.name)
@@ -301,12 +258,12 @@ function settle(p: Profile) {
   }
   if (coreFloors.includes(r.floor) && !p.meta.cores.includes(r.floor)) p.meta.cores.push(r.floor)
   p.cleared = Math.max(p.cleared, r.floor)
-  r.reward = 1 + (r.hurt ? 0 : rank(r, 'clean')) + (r.chords >= 2 ? rank(r, 'combo') : 0)
+  r.reward = reward(r.floor) + (r.hurt ? 0 : rank(r, 'clean')) + (r.chords >= 2 ? rank(r, 'combo') : 0)
   r.haul += r.reward
   if (isBoss(r.floor)) r.phase = 'checkpoint'
   else if (isBoss(r.floor + 1)) r.phase = 'camp'
   else {
-    if (r.floor <= 3 || r.floor % 5 === 3) r.offers = draft(r)
+    if (drafts(r.floor)) r.offers = draft(r)
     r.phase = r.offers.length ? 'draft' : 'next'
   }
 }
@@ -314,9 +271,9 @@ function settle(p: Profile) {
 function prepare(r: Run, meta: Progress) {
   r.phase = 'play'
   r.scans = Number(r.tool === 'scanner') + rank(r, 'lens') + (meta.levels.scans ?? 0)
-  if (!r.second) r.floorShield = r.owned.includes('armor') && r.floor % 2 === 0
+  r.floorShield = r.owned.includes('armor') && r.floor % 2 === 0
   if (r.floor % 5 === 1) r.regionShield = r.tool === 'helmet'
-  if (r.tool === 'compass') mark(r)
+  if (r.tool === 'compass') for (let i = 0; i < 3; i++) mark(r)
   for (let i = 0; i < rank(r, 'light') * 2; i++) safe(r)
 }
 
@@ -324,7 +281,7 @@ export function advance(p: Profile, choice: Card | 'rest' | 'stash' | 'next' | '
   const r = p.run
   if (r.phase === 'checkpoint') {
     if (choice === 'return') return finish(p, 'won')
-    if (choice !== 'next' || blocked(p.meta, nextFloor(r))) return
+    if (choice !== 'next' || blocked(p.meta, r.floor + 1)) return
   } else if (r.phase === 'draft' || r.phase === 'lift') {
     const card = r.offers.find(key => key === choice)
     if (!card) return
@@ -340,23 +297,15 @@ export function advance(p: Profile, choice: Card | 'rest' | 'stash' | 'next' | '
       }
       return
     }
-    // A saved long-route run may still have a draft after beating floor five.
-    if (isBoss(r.floor)) {
-      r.phase = 'checkpoint'
-      return
-    }
   } else if (r.phase === 'camp') {
     if (choice === 'rest' && r.hp < r.max) r.hp++
-    else if (choice === 'stash') r.haul += 3
+    else if (choice === 'stash') r.haul += stash(r.floor)
     else return
-  } else if ((r.phase !== 'next' && r.phase !== 'second') || choice !== 'next') return
+  } else if (r.phase !== 'next' || choice !== 'next') return
 
-  const second = r.phase === 'second'
-  const floor = second ? r.floor : nextFloor(r)
-  const { paid, hurt, hits } = r
+  const floor = r.floor + 1
   const board = generate(r, floor)
   Object.assign(r, floorState(floor, p.meta, board, r.seed))
-  if (second) Object.assign(r, { second, paid, hurt, hits })
   p.deepest = Math.max(p.deepest, floor)
   prepare(r, p.meta)
   settle(p)
@@ -369,7 +318,7 @@ function blast(r: Run, i: number, chord: boolean) {
   else if (chord && r.insured) r.insured = false
   else {
     wound(r, damage(r), 'Mine hit')
-    if (!r.hp) return 'Fatal blast'
+    if (!r.hp) return 'Mine hit'
     if (!r.paid) r.haul += bounty(r)
     r.paid = true
   }
@@ -430,7 +379,8 @@ export function dig(p: Profile, i: number) {
     }
     r.dug += reveal(r, j)
   }
-  if (chord && !hit && r.dug > before) {
+  const opened = r.dug - before
+  if (chord && !hit && opened) {
     r.chords++
     if (r.chords === 1 && r.owned.includes('spot')) mark(r, true)
     if (r.chords === 1) for (let n = 0; n < rank(r, 'echo'); n++) safe(r)
@@ -440,9 +390,15 @@ export function dig(p: Profile, i: number) {
     for (let n = 0; n < rank(r, 'pulse'); n++) safe(r)
   }
   const strike = attack(p)
-  if (r.hp && strike && r.actions % strike.interval === 0) {
-    if (r.actions === strike.interval && r.owned.includes('pulse')) r.notice = 'Sonar blocked the strike'
-    else wound(r, strike.damage, 'Guardian strike')
+  if (r.hp && strike) {
+    r.strikeIn--
+    if (chord && !hit && opened >= bigChord) r.strikeIn = Math.min(strike.interval, r.strikeIn + strikeDelay)
+    if (!r.strikeIn) {
+      if (!r.strikes && r.owned.includes('pulse')) r.notice ||= 'Sonar blocked the strike'
+      else wound(r, strike.damage, 'Guardian strike')
+      r.strikes++
+      r.strikeIn = strike.interval
+    }
   }
   settle(p)
   return r.notice || hit

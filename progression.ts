@@ -1,48 +1,50 @@
 import type { Profile, Run } from './game.ts'
 
+export const depthOf = (floor: number) => Math.ceil(floor / 5)
+export const isBoss = (floor: number) => floor % 5 === 0
+
+const tankOxygen = 5
 export const upgrades = {
-  health: { name: 'Vitality', max: 12, price: 8, effect: '+1 starting heart', icon: 'heart' },
-  tank: { name: 'Oxygen tank', max: 17, price: 6, effect: '+10 oxygen per board', icon: 'scan' },
-  armour: { name: 'Guardian armour', max: 8, price: 12, effect: 'Block 1 damage from each guardian attack', icon: 'shield' },
-  scans: { name: 'Echo charges', max: 5, price: 18, effect: '+1 scan per board with any tool', icon: 'scan' },
+  health: { name: 'Vitality', max: 12, price: 12, effect: '+1 starting heart', icon: 'heart' },
+  tank: { name: 'Oxygen tank', max: 5, price: 10, effect: `+${tankOxygen} oxygen per board`, icon: 'scan' },
+  armour: { name: 'Guardian armour', max: 5, price: 20, effect: 'Guardian strikes hurt 1 less, down to 1 heart at least', icon: 'shield' },
+  scans: { name: 'Echo charges', max: 5, price: 10, effect: '+1 scan per board with any tool', icon: 'scan' },
   start: { name: 'Supply pack', max: 5, price: 20, effect: '+1 starting card choice', icon: 'cards' },
   rerolls: { name: 'Second choice', max: 5, price: 10, effect: '+1 draft reroll per run', icon: 'cards' },
-  yield: { name: 'Gem cutter', max: 8, price: 20, effect: '+25% crystals when banking', icon: 'gem' },
-  revives: { name: 'Lifeline', max: 3, price: 50, effect: '+1 full-health revive per run', icon: 'heart' },
+  yield: { name: 'Gem cutter', max: 8, price: 30, effect: '+25% crystals from every run, banked or lost', icon: 'gem' },
+  revives: { name: 'Lifeline', max: 3, price: 100, effect: '+1 full-health revive per run', icon: 'heart' },
 } as const
 export type Upgrade = keyof typeof upgrades
 export const upgradeKeys = Object.keys(upgrades) as Upgrade[]
 
 export const instruments = [
-  { floor: 20, name: 'Darkness', gear: 'Lantern', prices: [12,18,25], symbol: '?', hint: 'Hidden number' },
-  { floor: 40, name: 'Static', gear: 'Decoder', prices: [20,30,50], symbol: '1–2', hint: 'Either number is possible' },
-  { floor: 60, name: 'Fractures', gear: 'Surveyor', prices: [30,45,75], symbol: '✛', hint: 'Counts only up, down, left and right' },
+  { floor: 10, name: 'Darkness', gear: 'Lantern', prices: [20,30,45], symbol: '?', hint: 'Hidden number' },
+  { floor: 15, name: 'Static', gear: 'Decoder', prices: [30,50,80], symbol: '1–2', hint: 'Either number is possible' },
+  { floor: 20, name: 'Fractures', gear: 'Surveyor', prices: [45,75,120], symbol: '✛', hint: 'Counts only up, down, left and right' },
 ]
 
-export function instrumentsAt(floor: number) {
-  if (floor <= 10) return []
-  if (floor > 60) return instruments
-  return instruments.filter(tool => floor > tool.floor - 20 && floor <= tool.floor)
-}
+export const instrumentsAt = (floor: number) =>
+  instruments.filter(tool => floor > 20 || depthOf(floor) === depthOf(tool.floor))
 
 export const gates = [
   ...instruments,
-  { floor: 80, name: 'Magma river', gear: 'Heatproof boots', prices: [210] },
-  { floor: 100, name: 'Ancient gate', gear: 'Five guardian cores', prices: [] },
-  { floor: 120, name: 'Crushing depths', gear: 'Pressure lock', prices: [290] },
-  { floor: 140, name: 'Core vault', gear: 'Lead-lined drill', prices: [360] },
-  { floor: 160, name: 'Bottomless pit', gear: 'Endless cable', prices: [450] },
+  { floor: 30, name: 'Magma river', gear: 'Heatproof boots', prices: [400] },
+  { floor: 40, name: 'Ancient gate', gear: 'Five guardian cores', prices: [] },
+  { floor: 45, name: 'Crushing depths', gear: 'Pressure lock', prices: [800] },
+  { floor: 50, name: 'Core vault', gear: 'Lead-lined drill', prices: [1200] },
+  { floor: 55, name: 'Bottomless pit', gear: 'Endless cable', prices: [1600] },
 ]
-export const coreFloors = [60,70,80,90,100]
+export const coreFloors = [20,25,30,35,40]
 
+// Rank 1 doubles the interval, so a range must fit it at least once. Interval 0 drains oxygen instead of hearts.
 export const hazards = [
-  { from: 11, until: 20, name: 'Cave-in', gear: 'Reinforced helmet', cost: 12, interval: 5 },
-  { from: 21, until: 40, name: 'Thin air', gear: 'Regulator', cost: 20, interval: 0 },
-  { from: 41, until: 60, name: 'Toxic gas', gear: 'Gas mask', cost: 30, interval: 3 },
-  { from: 61, until: 80, name: 'Freezing cold', gear: 'Thermal suit', cost: 40, interval: 2 },
-  { from: 81, until: 100, name: 'Extreme heat', gear: 'Heat shield', cost: 50, interval: 2 },
-  { from: 101, until: 125, name: 'Pressure', gear: 'Pressure suit', cost: 60, interval: 1 },
-  { from: 126, until: Infinity, name: 'Radiation', gear: 'Radiation shielding', cost: 70, interval: 1 },
+  { from: 6, until: 10, name: 'Cave-in', gear: 'Reinforced helmet', cost: 15, interval: 2 },
+  { from: 11, until: 15, name: 'Thin air', gear: 'Regulator', cost: 25, interval: 0 },
+  { from: 16, until: 20, name: 'Toxic gas', gear: 'Gas mask', cost: 40, interval: 2 },
+  { from: 21, until: 30, name: 'Freezing cold', gear: 'Thermal suit', cost: 60, interval: 2 },
+  { from: 31, until: 40, name: 'Extreme heat', gear: 'Heat shield', cost: 80, interval: 2 },
+  { from: 41, until: 45, name: 'Pressure', gear: 'Pressure suit', cost: 100, interval: 1 },
+  { from: 46, until: Infinity, name: 'Radiation', gear: 'Radiation shielding', cost: 120, interval: 1 },
 ]
 
 export function progression(reached = 1) {
@@ -55,9 +57,10 @@ export function progression(reached = 1) {
   }
 }
 export type Progress = ReturnType<typeof progression>
-export const startingOxygen = 30
-export const capacity = (meta: Progress) => startingOxygen + 10 * (meta.levels.tank ?? 0)
-export const payout = (p: Profile) => Math.floor(p.run.haul * 3 * (1 + (p.meta.levels.yield ?? 0) / 4))
+export const startingOxygen = 35
+export const capacity = (meta: Progress) => startingOxygen + tankOxygen * (meta.levels.tank ?? 0)
+export const payout = (p: Profile, outcome: 'won' | 'lost') =>
+  Math.floor(p.run.haul * (outcome === 'won' ? 3 : 1) * (1 + (p.meta.levels.yield ?? 0) / 4))
 export const blocked = (meta: Progress, destination: number) => gates.find(g =>
   destination > g.floor && (g.prices.length ? !meta.gear[g.floor] : meta.cores.length < coreFloors.length))
 
@@ -70,7 +73,7 @@ export function buyUpgrade(p: Profile, key: Upgrade) {
   const r = p.run
   if (r.phase !== 'lost' && r.phase !== 'won') {
     if (key === 'health') { r.max++; r.hp++ }
-    if (key === 'tank') r.air += 10
+    if (key === 'tank') r.air += tankOxygen
     if (key === 'scans') r.scans++
     if (key === 'revives') r.revives++
     if (key === 'rerolls') r.rerolls++
@@ -107,13 +110,22 @@ export function hazardAt(meta: Progress, floor: number) {
   return { ...h, extraAirEvery: 0, hit: (floor - h.from + 1) % interval === 0 }
 }
 
-export const isBoss = (floor: number) => floor % 5 === 0
+// A chord this large pushes the next guardian strike back.
+export const bigChord = 3
+export const strikeDelay = 2
+
+// Digs between guardian strikes, or 0 on floors where nothing strikes.
+export function strikeInterval(floor: number) {
+  const depth = depthOf(floor)
+  if (depth < 3 || !isBoss(floor)) return 0
+  return depth < 5 ? 12 : 10
+}
 
 export function attack(p: Profile, floor = p.run.floor) {
-  if (floor < 30 || !isBoss(floor)) return
-  const strength = Math.min(8, 1 + Math.floor(floor / 20))
-  const damage = strength - (p.meta.levels.armour ?? 0)
-  if (damage > 0) return { damage, interval: floor > 100 ? 8 : floor > 60 ? 10 : 12 }
+  const interval = strikeInterval(floor)
+  if (!interval) return
+  const strength = Math.floor((depthOf(floor) + 1) / 2)
+  return { damage: Math.max(1, strength - (p.meta.levels.armour ?? 0)), interval }
 }
 
 export function oxygenCost(p: Profile) {
