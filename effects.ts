@@ -1,0 +1,194 @@
+// Pixel effects over the board, kept for rare moments. Each one is drawn from its age alone, so none keeps state.
+
+type Draw = (age: number) => void
+type Spot = { x: number, y: number }
+const rocks = ['#a4acd7', '#696fa0', '#535784', '#42456e']
+const flap = [
+  ['#.........#', '##..#.#..##', '###.###.###', '.#########.', '...#####...'],
+  ['....#.#....', '.##.###.##.', '###########', '##..###..##', '#....#....#'],
+]
+const image = (name: string) => Object.assign(new Image(), { src: `./assets/${name}.png` })
+const ease = (t: number) => 1 - (1 - Math.min(1, t)) ** 3
+// A fixed scatter: the same `n` always lands in the same place between `low` and `high`.
+const spread = (n: number, low: number, high: number) => low + Math.abs(Math.sin(n * 127.1 + low * 3.7) * 43758.55 % 1) * (high - low)
+
+export function createEffects(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d')!
+  const gem = image('gem')
+  const stone = image('guardian')
+  const calm = matchMedia('(prefers-reduced-motion: reduce)')
+  let running: { from: number, until: number, draw: Draw }[] = []
+  let size = 3
+
+  function frame(now: number) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    running = running.filter(e => now < e.until)
+    for (const e of running) if (now >= e.from) e.draw(now - e.from)
+    if (running.length) requestAnimationFrame(frame)
+  }
+  function play(length: number, draw: Draw, delay = 0) {
+    if (calm.matches) return
+    const now = performance.now()
+    if (!running.length) {
+      canvas.width = Math.ceil(innerWidth / size)
+      canvas.height = Math.ceil(innerHeight / size)
+      ctx.imageSmoothingEnabled = false
+      requestAnimationFrame(frame)
+    }
+    running.push({ from: now + delay, until: now + delay + length, draw })
+  }
+
+  const box = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.fillRect(Math.round(x), Math.round(y), w, h)
+  }
+  function disc({ x, y }: Spot, r: number, color: string, hole = 0) {
+    ctx.fillStyle = color
+    for (let j = -Math.floor(r); j <= r; j++) {
+      const w = Math.round(Math.sqrt(r * r - j * j))
+      const gap = Math.abs(j) < hole ? Math.round(Math.sqrt(hole * hole - j * j)) : 0
+      ctx.fillRect(Math.round(x) - w, Math.round(y) + j, w - gap, 1)
+      ctx.fillRect(Math.round(x) + gap, Math.round(y) + j, w - gap, 1)
+    }
+  }
+  const middle = (element: Element): Spot & { width: number } => {
+    const r = element.getBoundingClientRect()
+    return { x: (r.left + r.width / 2) / size, y: (r.top + r.height / 2) / size, width: r.width / size }
+  }
+  function chips(from: Spot, count: number, colors: string[], force = 1, delay = 0) {
+    play(800, age => {
+      const t = age / 1000
+      for (let n = 0; n < count; n++) {
+        const angle = spread(n + 1, -Math.PI, 0)
+        const speed = spread(n + 5, 35, 95) * force
+        if (age < spread(n + 9, 450, 800)) box(from.x + Math.cos(angle) * speed * t, from.y + Math.sin(angle) * speed * t + 190 * t * t, 1 + n % 3, 1 + n % 3, colors[n % colors.length])
+      }
+    }, delay)
+  }
+  function flash(element: Element, frames: Keyframe[], duration: number, delay = 0) {
+    if (!calm.matches) element.animate(frames, { duration, delay })
+  }
+  const jolt = (element: Element, y: number) => flash(element, [{ translate: `0 ${y}px` }, { translate: `0 ${-y / 2}px` }, { translate: '0 0' }], 180)
+
+  return {
+    blast(tile: Element, frame: Element) {
+      const c = middle(tile)
+      play(620, age => {
+        const w = c.width
+        for (let n = 0; n < 9; n++) {
+          const out = ease(age / 420) * w * spread(n + 2, .5, 1.5)
+          const r = w * .55 * (1 - age / 620)
+          if (age > 60 && r > .5) disc({ x: c.x + Math.cos(n * .9) * out, y: c.y + Math.sin(n * .9) * out - age / 90 }, r, n % 2 ? '#3a3352' : '#575070')
+        }
+        if (age < 320) disc(c, ease(age / 280) * w * 2.2, '#ff8f3c', ease(age / 280) * w * 2.2 - Math.max(1, 7 - age / 45))
+        if (age < 260) for (let n = 0; n < 6; n++) disc({ x: c.x + Math.cos(n) * w * .5, y: c.y + Math.sin(n * 2.4) * w * .5 }, w * (.75 - age / 380), n % 2 ? '#ff9a3c' : '#e8542a')
+        if (age < 200) disc(c, w * (1.1 - age / 260), age < 80 ? '#fffbe6' : '#ffd35a')
+      })
+      chips(c, 26, [...rocks, '#ffb347'], 1.2)
+      jolt(frame, 5)
+    },
+    // The blast flattens against the shield, which then falls apart.
+    shield(tile: Element) {
+      const c = middle(tile)
+      const w = c.width
+      play(520, age => {
+        const r = w * (age < 70 ? 1.25 : .98)
+        if (age < 260) disc(c, Math.min(w * .8, age / 9), age < 130 ? '#fff3b0' : '#ff9a4a')
+        if (age < 380) {
+          disc(c, r, age < 140 ? '#eaffff' : '#59dff2', r - 2)
+          box(c.x - r * .6, c.y - r * .55, 3, 2, '#ffffff')
+        }
+      })
+      chips(c, 16, ['#59dff2', '#b8fbff', '#2f8fc4'], .8, 340)
+    },
+    // Sparks run from the chord to the countdown it pushed back.
+    pushBack(tile: Element, pips: Element[]) {
+      const from = middle(tile)
+      for (const [k, pip] of pips.entries()) {
+        const to = middle(pip)
+        for (let n = 0; n < 9; n++) play(330, age => {
+          const t = age / 330
+          const bow = Math.sin(t * Math.PI) * (k % 2 ? 14 : -14)
+          box(from.x + (to.x - from.x) * t + bow, from.y + (to.y - from.y) * t * t, n < 2 ? 3 : n < 5 ? 2 : 1, n < 2 ? 3 : n < 5 ? 2 : 1, n < 2 ? '#ffffff' : '#59f0e6')
+        }, k * 130 + n * 16)
+        flash(pip, [{ background: '#131427', scale: 1 }, { background: '#fff', scale: 1.9, offset: .01 }, { background: '#59f0e6', scale: 1.3, offset: .4 }, { scale: 1 }], 480, 320 + k * 130)
+        chips(to, 6, ['#59f0e6', '#ffffff'], .5, 330 + k * 130)
+      }
+    },
+    // The guardian's fist comes down on the board.
+    strike(board: Element, frame: Element, blocked: boolean) {
+      const c = middle(board)
+      const rest = c.y - 6
+      play(760, age => {
+        const y = age < 130 ? -50 + (rest + 50) * (age / 130) ** 2 : age < 430 ? rest : rest - (age - 430) ** 2 / 500
+        if (age > 130 && age < 640) for (let n = 0; n < 9; n++) {
+          const angle = n * .7 + .2
+          const reach = Math.min(1, (age - 130) / 110) * spread(n + 3, 16, 34)
+          for (let k = 12; k < reach; k++) box(c.x + Math.cos(angle) * k + Math.round(Math.sin(k / 3 + n) * 2), c.y + 14 + Math.sin(angle) * k * .8, 1, 1, blocked ? '#59dff2' : age < 330 ? '#fff0c0' : '#ff7a4a')
+        }
+        if (age > 130 && age < 380) {
+          const r = ease((age - 130) / 250) * 40
+          disc({ x: c.x, y: c.y + 14 }, r, blocked ? '#59dff2' : '#ffae6a', r - Math.max(1, 4 - age / 95))
+        }
+        ctx.drawImage(stone, 120, 0, 40, 46, Math.round(c.x - 20), Math.round(y - 22), 40, 46)
+      })
+      chips({ x: c.x, y: c.y + 16 }, 26, blocked ? ['#59dff2', '#b8fbff'] : rocks, 1.2, 130)
+      if (!calm.matches) setTimeout(() => jolt(frame, blocked ? 4 : 11), 130)
+    },
+    // Opening a big cavern wakes whatever slept there.
+    bats(tile: Element) {
+      const c = middle(tile)
+      play(1500, age => {
+        for (let n = 0; n < 7; n++) {
+          const t = (age - n * 70) / 1000
+          if (t < 0) continue
+          const way = n % 2 ? 1 : -1
+          const x = c.x + way * t * spread(n + 2, 30, 95) + Math.sin(t * 9 + n) * 5
+          const y = c.y - t * spread(n + 4, 60, 130) + Math.cos(t * 11 + n) * 4
+          const rows = flap[Math.floor(age / 85 + n) % 2]
+          for (const [color, dy] of [['#b3a2ea', -1], ['#1a1336', 0]] as const) for (const [j, row] of rows.entries())
+            for (const [i, ch] of [...row].entries()) if (ch === '#') box(x + i - 5, y + j + dy, 1, 1, color)
+          box(x - 1, y + 2, 1, 1, '#ff6d6d')
+          box(x + 1, y + 2, 1, 1, '#ff6d6d')
+        }
+      })
+    },
+    // Glints run over the mines left behind, and crystals fly to the vault.
+    clear(tiles: Element[], vault: Element, crystals: number, delay = 0) {
+      const to = middle(vault)
+      const from = tiles.map(middle)
+      for (const [k, c] of from.entries()) play(260, age => {
+        const r = age < 130 ? age / 26 : (260 - age) / 26
+        box(c.x - r, c.y, r * 2 + 1, 1, '#fff6c0')
+        box(c.x, c.y - r, 1, r * 2 + 1, '#fff6c0')
+      }, delay + k * 18)
+      for (let n = 0; n < Math.min(crystals, 16); n++) {
+        const c = from[n * 5 % from.length]
+        play(480, age => {
+          const t = age / 480
+          const x = c.x + (to.x - c.x) * t * t
+          const y = c.y + (to.y - c.y) * t * t - Math.sin(t * Math.PI) * 22
+          ctx.drawImage(gem, Math.round(x - 5), Math.round(y - 5), 10, 10)
+        }, delay + 120 + n * 28)
+      }
+      flash(vault, [{ filter: 'brightness(1.9)', scale: 1.08 }, { filter: 'none', scale: 1 }], 260, delay + 600)
+    },
+    // Rocks come down over everything.
+    collapse(length: number) {
+      play(length, age => {
+        for (let n = 0; n < 46; n++) {
+          const t = (age - spread(n + 1, 0, length * .6)) / 1000
+          if (t < 0) continue
+          const w = 3 + n % 5 * 2
+          const x = spread(n + 60, 0, canvas.width)
+          const y = -12 + 330 * t * t + 40 * t
+          box(x, y, w, w - 1, rocks[1 + n % 3])
+          box(x, y, w, 1, rocks[0])
+        }
+      })
+    },
+    lose(hearts: Element) {
+      flash(hearts, [{ filter: 'brightness(3)', translate: '-4px 0' }, { translate: '4px 0' }, { filter: 'brightness(1.6)', translate: '-2px 0' }, { filter: 'none', translate: '0 0' }], 420)
+    },
+  }
+}

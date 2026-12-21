@@ -4,6 +4,8 @@ import '@fontsource-variable/nunito/index.css'
 import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { around, layout, mine } from './board.ts'
 import { createAudio, type Effect } from './audio.ts'
+import { createCave } from './cave.ts'
+import { createEffects } from './effects.ts'
 import { readSaveCode, saveCode } from './transfer.ts'
 
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -11,6 +13,9 @@ const button = (id: string) => document.querySelector<HTMLButtonElement>('#' + i
 const board = get('#board')
 const dialog = document.querySelector('dialog')!
 const base = get('#base')
+const cave = createCave(document.querySelector<HTMLCanvasElement>('#cave')!)
+const effects = createEffects(document.querySelector<HTMLCanvasElement>('#effects')!)
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const icon = (name: string) => `<img alt="" src="./assets/${name}.png">`
 const gems = (n: number) => `<span class="gems">${icon('gem')}${n}</span>`
 const key = 'minebound-v2'
@@ -226,18 +231,22 @@ function tile(i: number) {
 
 let cursor = 0
 function drawBoard(fresh: boolean) {
+  const column = (i: number) => i % r.width
+  const row = (i: number) => Math.floor(i / r.width)
   if (fresh) {
     cursor = Math.max(0, r.cover.findIndex(state => state !== 'open'))
     board.replaceChildren(...r.cells.map((_, i) => tile(i)))
   } else {
     const focus = board.contains(document.activeElement)
+    const big = r.cover.filter((state, i) => state === 'open' && board.children[i].classList.contains('rock')).length >= bigChord
     for (const [i, state] of r.cover.entries()) {
       const old = board.children[i]
       if (old.classList.contains('exploded')) continue
       if (old.classList.contains(state) && (!old.classList.contains('partial') || reading(p,i))) continue
       const next = tile(i)
       old.replaceWith(next)
-      if (state === 'open') next.classList.add('reveal')
+      if (state === 'open') next.classList.add(big ? 'crumble' : 'reveal')
+      if (big) next.style.animationDelay = Math.hypot(column(i) - column(cursor), row(i) - row(cursor)) * 26 + 'ms'
     }
     if (focus) (board.children[cursor] as HTMLElement).focus({preventScroll:true})
   }
@@ -256,7 +265,7 @@ document.onvisibilitychange = updateSound
 
 // A double press or held key must not act on the screen that replaces the current one.
 let ignoreUntil = 0
-const ignorePresses = () => { ignoreUntil = performance.now() + 350 }
+const ignorePresses = (time = 350) => { ignoreUntil = performance.now() + time }
 document.addEventListener('click', event => {
   if (performance.now() > ignoreUntil) return
   event.preventDefault()
@@ -272,7 +281,8 @@ function showVault() {
   button('vault').innerHTML = gems(p.bank) + (running ? `<small title="Haul">+${r.haul}</small>` : '')
 }
 
-function render(fresh = false) {
+// `wait` holds the result back while an effect plays over the finished board.
+function render(fresh = false, wait = 0) {
   base.hidden = true
   base.replaceChildren()
   save()
@@ -284,7 +294,7 @@ function render(fresh = false) {
   }
   const boss = isBoss(r.floor)
   const strike = attack(p)
-  document.body.style.setProperty('--tone', region(r.floor).index * 55 % 360 + 'deg')
+  cave.show(region(r.floor).index, true, boss ? strike ? Math.max(0, 4 - r.strikeIn) : 0 : undefined)
   document.body.style.setProperty('--cols', String(r.width))
   document.body.classList.toggle('boss', boss)
   document.body.classList.toggle('guardian', !!strike)
@@ -312,11 +322,11 @@ function render(fresh = false) {
   const hazard = hazardAt(p.meta, r.floor)
   const blast = damage(r.floor)
   const warnings = [
-    r.air < cost ? 'Next dig costs 1 heart' : hazard?.extraAirEvery ? `Thin air · Next dig costs ${cost} O₂` : '',
+    r.air < cost ? 'Next dig costs 1 heart' : hazard?.extraAirEvery ? `Thin air · Next dig costs ${cost} oxygen` : '',
     hazard?.hit ? `${hazard.name} · −1 HP on clear` : '',
     blast > 1 ? `Mines −${blast} HP` : '',
   ].filter(Boolean)
-  get('#air').innerHTML = `<span class="${low ? 'low' : ''}">O₂ ${r.air}/${air}</span>
+  get('#air').innerHTML = `<span class="${low ? 'low' : ''}">Oxygen ${r.air}/${air}</span>
     <progress max="${air}" value="${r.air}" aria-label="Oxygen"></progress>
     <button id="workshop">Upgrades</button>`
   button('workshop').onclick = () => workshop()
@@ -353,7 +363,24 @@ function render(fresh = false) {
     warnings.length ? warnings.join(' · ') :
     `<span class="controls"><span class="mouse"></span> Dig <span class="mouse right"></span> Flag <b>·</b></span>${tip}`
   if (r.phase === 'idle') home()
-  else if (r.phase !== 'play') result()
+  else if (r.phase === 'play') return
+  else if (!wait || calm.matches) result()
+  else {
+    ignorePresses(wait + 350)
+    setTimeout(result, wait)
+  }
+}
+
+// Draw a turn that may have ended the floor. `lead` leaves time for a strike to land first.
+function finish(lead = 0) {
+  if (r.phase === 'play') return render()
+  const lost = r.phase === 'lost'
+  const beaten = !lost && isBoss(r.floor)
+  render(false, lead + (lost ? 1100 : beaten ? 1900 : 900))
+  if (lost) return effects.collapse(lead + 1100)
+  const mines = r.cells.flatMap((n, i) => n === mine && r.cover[i] !== 'open' ? [board.children[i]] : [])
+  effects.clear(mines, button('vault'), r.reward, lead + (beaten ? 900 : 0))
+  if (beaten) cave.crumble()
 }
 
 function act(i: number, asFlag: boolean) {
@@ -369,37 +396,49 @@ function act(i: number, asFlag: boolean) {
     render()
     return
   }
-  const haul = r.haul
-  const old = r.cover.join()
-  const { chords, strikes, strikeIn } = r
+  const before = [...r.cover]
+  const { chords, strikes, strikeIn, hp, haul } = r
   if (asFlag) flag(r, i)
   const hit = asFlag ? '' : dig(p, i)
-  if (!hit && old === r.cover.join()) {
+  if (!hit && before.join() === r.cover.join()) {
     if (!asFlag && r.cover[i] !== 'open') notify('Remove the flag to dig here')
     else if (!asFlag && r.cells[i] > 0) notify('Match the number with nearby flags')
     return
   }
+  const opened = r.cover.flatMap((state, j) => state === 'open' && before[j] !== 'open' ? [j] : [])
+  const spent = opened.find(j => r.cells[j] === mine)
+  const struck = r.strikes > strikes
+  const over = r.phase !== 'play'
+  // Every dig lowers the countdown by one. Anything above that was pushed back by a big chord.
+  const pushed = attack(p) && !struck && !over && !asFlag ? r.strikeIn - strikeIn + 1 : 0
   if (hit) {
     if (hit === 'Sonar blocked the strike') sound('scan')
     else if (hit === 'Blast blocked') sound('blast',1.3,0.45)
     else sound(hit === 'Mine hit' ? 'blast' : 'rumble')
-    notify(hit + (r.haul > haul ? ` · +${r.haul - haul} ${r.haul - haul === 1 ? 'crystal' : 'crystals'}` : ''))
-    get('.frame').animate([{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'none'}],{duration:140})
-  } else if (r.phase !== 'play') {
-    sound('reward')
-  } else if (r.chords > chords) {
-    // Every dig lowers the countdown by one. Anything above that was pushed back by a big chord.
-    const pushed = r.strikes === strikes ? r.strikeIn - strikeIn + 1 : 0
+    const gain = over ? 0 : r.haul - haul
+    notify([hit, r.hp < hp && `−${hp - r.hp} HP`, gain && `+${gain} ${gain === 1 ? 'crystal' : 'crystals'}`].filter(Boolean).join(' · '))
+  } else if (over) sound('reward')
+  else if (r.chords > chords) {
     sound('dig',0.79)
     sound('flag',1.18,0.65)
-    if (attack(p) && pushed) {
+    if (pushed) {
       sound('scan',0.8,0.7)
       notify(`Big chord · Strike pushed back ${pushed}`)
-      get('#strike').animate([{background:'#2f8c93'},{background:'#2f8c93',offset:.4},{}],{duration:900})
     } else if (r.owned.includes('combo') && r.chords === 2) notify(`Double Tap · +${rank(r, 'combo')} on clear`)
   } else if (asFlag) sound('flag',r.cover[i] === 'flag' ? 1 : 0.78)
   else sound('dig',0.91 + Math.random() * 0.18)
-  render()
+
+  finish(struck ? 700 : 0)
+  const frame = get('.frame')
+  if (spent !== undefined) {
+    if (r.hp === hp) effects.shield(board.children[spent])
+    else effects.blast(board.children[spent], frame)
+    cave.flinch()
+  }
+  if (struck) effects.strike(board, frame, hit === 'Sonar blocked the strike')
+  if (r.hp < hp) effects.lose(get('.hearts'))
+  if (pushed) effects.pushBack(board.children[i], [...document.querySelectorAll('.pips i')].slice(r.strikeIn - pushed, r.strikeIn))
+  if (opened.length >= 18) effects.bats(board.children[i])
 }
 
 function cellIndex(event: Event) {
@@ -492,7 +531,7 @@ button('scan').onclick = () => {
   const before = [...r.cover]
   if (!scan(p)) return notify('Check your flags for a covered safe tile')
   sound(r.phase === 'play' ? 'scan' : r.phase === 'lost' ? 'rumble' : 'reward')
-  render()
+  finish()
   const revealed = r.cover.findIndex((state,i) => state !== before[i])
   if (!dialog.open) board.children[revealed]?.scrollIntoView({block:'nearest'})
 }
@@ -578,11 +617,11 @@ function cardView(key: Card, pick: boolean) {
 }
 function result() {
   ignorePresses()
-  const title = `Floor ${r.floor} cleared · +${r.reward} ${icon('gem')}${hazardAt(p.meta,r.floor)?.hit ? ' · ' + r.notice : ''}`
+  const title = `<span>${attack(p) ? 'Guardian defeated' : `Floor ${r.floor} cleared`} · +${r.reward} ${icon('gem')}</span>${hazardAt(p.meta,r.floor)?.hit ? `<span>${r.notice} · −1 ${icon('heart')}</span>` : ''}`
   if (r.phase === 'won' || r.phase === 'lost') {
     const won = r.phase === 'won'
     panel(won ? 'Back at camp' : 'Cave-in!', `
-      <img class="portrait" src="./assets/miner.png" alt="">
+      <img class="portrait ${won ? '' : 'fallen'}" src="./assets/miner.png" alt="">
       <p>Floor ${r.start} → ${r.floor} · Deepest floor ${p.deepest}</p>
       ${!won && r.notice ? `<p>Last hit · ${r.notice}</p>` : ''}
       ${won ? `<p>Banked ${gems(r.banked)}</p>` :
@@ -590,7 +629,7 @@ function result() {
       <p>Vault ${gems(p.bank)}</p>
       <button class="primary" id="again">Mining camp</button>
       <button class="full" id="upgrade">Permanent upgrades</button>
-      <button class="full" id="shop">Starting tools</button>`, 'Expedition complete', false)
+      <button class="full" id="shop">Starting tools</button>`, won ? 'Expedition complete' : 'Expedition over', false)
     button('again').onclick = home
     button('shop').onclick = vault
     button('upgrade').onclick = () => workshop()
@@ -663,7 +702,9 @@ function result() {
 
 function descend(choice: Parameters<typeof advance>[1]) {
   dialog.close()
+  const { floor } = r
   advance(p, choice)
+  if (r.floor > floor) cave.descend()
   if (choice === 'return' || choice === 'stash') sound('reward')
   else if (choice === 'next') sound('rumble',1.1,0.45)
   else sound('card')
@@ -689,14 +730,14 @@ function home() {
   const resume = r.phase === 'play'
   const gate = blocked(p.meta, Infinity)
   document.body.classList.remove('boss','guardian')
-  document.body.style.setProperty('--tone', '0deg')
+  cave.show(0, false)
   showVault()
   base.innerHTML = `
     <h1><i></i>Mining Camp<i></i></h1>
     <div class="frame">
       <img class="landscape" src="./assets/camp.png" alt="A miner warming up by a fire beside the mine elevator">
       <div class="camp-stats"><span>Deepest · ${p.deepest}</span><span>${icon('heart')}${3 + (p.meta.levels.health ?? 0)}</span>
-        <span>O₂ ${capacity(p.meta)}</span><span>${icon('shield')}${p.meta.levels.armour ?? 0}</span></div>
+        <span>Oxygen ${capacity(p.meta)}</span><span>${icon('shield')}${p.meta.levels.armour ?? 0}</span></div>
       <button class="primary" id="start">${icon('pick')}${resume ? 'Resume floor ' + r.floor : 'Start expedition'}</button>
       <div class="depth-info">5 boards per depth · Banking pays ×3, dying ×1</div>
       <div class="camp-grid">
