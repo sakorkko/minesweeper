@@ -8,7 +8,7 @@ export const upgrades = {
   health: { name: 'Vitality', max: 12, price: 12, effect: '+1 starting heart', icon: 'heart' },
   tank: { name: 'Oxygen tank', max: 5, price: 10, effect: `+${tankOxygen} oxygen per board`, icon: 'scan' },
   armour: { name: 'Guardian armour', max: 5, price: 20, effect: 'Guardian strikes hurt 1 less, down to 1 heart at least', icon: 'shield' },
-  scans: { name: 'Echo charges', max: 5, price: 10, effect: '+1 scan per board with any tool', icon: 'scan' },
+  scans: { name: 'Echo charges', max: 2, price: 10, effect: '+1 scan per board with any tool', icon: 'scan' },
   start: { name: 'Supply pack', max: 5, price: 20, effect: '+1 starting card choice', icon: 'cards' },
   rerolls: { name: 'Second choice', max: 5, price: 10, effect: '+1 draft reroll per run', icon: 'cards' },
   yield: { name: 'Gem cutter', max: 8, price: 30, effect: '+25% crystals from every run, banked or lost', icon: 'gem' },
@@ -28,11 +28,11 @@ export const instrumentsAt = (floor: number) =>
 
 export const gates = [
   ...instruments,
-  { floor: 30, name: 'Magma river', gear: 'Heatproof boots', prices: [400] },
+  { floor: 30, name: 'Magma river', gear: 'Heatproof boots', prices: [200] },
   { floor: 40, name: 'Ancient gate', gear: 'Five guardian cores', prices: [] },
-  { floor: 45, name: 'Crushing depths', gear: 'Pressure lock', prices: [800] },
-  { floor: 50, name: 'Core vault', gear: 'Lead-lined drill', prices: [1200] },
-  { floor: 55, name: 'Bottomless pit', gear: 'Endless cable', prices: [1600] },
+  { floor: 45, name: 'Crushing depths', gear: 'Pressure lock', prices: [400] },
+  { floor: 50, name: 'Core vault', gear: 'Lead-lined drill', prices: [600] },
+  { floor: 55, name: 'Bottomless pit', gear: 'Endless cable', prices: [800] },
 ]
 export const coreFloors = [20,25,30,35,40]
 
@@ -114,17 +114,18 @@ export function hazardAt(meta: Progress, floor: number) {
 export const bigChord = 3
 export const strikeDelay = 2
 
-// Digs between guardian strikes, or 0 on floors where nothing strikes.
+// Digs between guardian strikes, or 0 on floors where nothing strikes. It keeps shrinking past the last gate, so endless
+// runs end.
 export function strikeInterval(floor: number) {
   const depth = depthOf(floor)
   if (depth < 3 || !isBoss(floor)) return 0
-  return depth < 5 ? 12 : 10
+  return Math.max(3, 15 - depth)
 }
 
 export function attack(p: Profile, floor = p.run.floor) {
   const interval = strikeInterval(floor)
   if (!interval) return
-  const strength = Math.floor((depthOf(floor) + 1) / 2)
+  const strength = depthOf(floor) - 1
   return { damage: Math.max(1, strength - (p.meta.levels.armour ?? 0)), interval }
 }
 

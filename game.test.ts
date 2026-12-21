@@ -229,8 +229,10 @@ test('every floor through the last gate falls to visible clues, and each stop ma
     const stop = stops.find(s => s.floor === floor)
     if (stop) assert.equal(r.owned.length,stop.picks)
     for (const t of instruments) p.meta.gear[t.floor] = floor <= 20 ? 1 : isBoss(floor) ? 3 : 2
-    assert.equal(damage(r),isBoss(floor) ? 2 : 1)
+    assert.ok(!isBoss(floor) || damage(floor) === damage(floor - 1) + 1)
     assert.deepEqual(r.spent,{})
+    // This walk proves the boards, not survival, so guardians may not end it.
+    r.hp = r.max = 99
     solveVisible(p)
     if (floor % 5 === 0) assert.equal(r.phase,'checkpoint')
     if (floor % 5 === 4) assert.equal(r.phase,'camp')
@@ -525,7 +527,7 @@ test('Sonar cancels only the first strike, and armour bought mid-board softens t
     assert.equal(chord(p,1),'Guardian strike')
     assert.equal(r.hp,20 - Math.max(1,damage - 1))
     while (buyUpgrade(p,'armour'));
-    assert.equal(attack(p)!.damage,1)
+    assert.equal(attack(p)!.damage,Math.max(1,damage - upgrades.armour.max))
   }
 })
 
@@ -536,15 +538,16 @@ test('a mine hit is reported even when Sonar cancels a strike on the same dig', 
   assert.equal(p.run.strikes,1)
 })
 
-test('boss mines cost two hearts and guardians hit harder with depth', () => {
-  for (const [floor,cost] of [[4,1],[5,2]]) {
+test('mines and guardians hurt more with depth, and guardians strike faster', () => {
+  for (const [floor,cost] of [[4,1],[5,2],[14,1],[15,2],[54,5],[55,6]]) {
     const p = sandbox(floor)
-    const { hp } = p.run
+    const hp = p.run.hp = p.run.max = 10
     digMine(p)
     assert.equal(p.run.hp,hp - cost)
   }
-  const strikes = [15,25,35,45,55].map(floor => attack(sandbox(floor))!.damage)
-  assert.deepEqual(strikes,[2,3,4,5,6])
+  const guardians = [15,35,55,60,200].map(floor => attack(sandbox(floor))!)
+  assert.deepEqual(guardians.map(g => g.damage),[2,6,10,11,39])
+  assert.deepEqual(guardians.map(g => g.interval),[12,8,4,3,3])
 })
 
 test('Safety Net blocks one chord blast per run', () => {

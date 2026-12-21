@@ -306,9 +306,11 @@ function render(fresh = false) {
   const low = r.air <= 5
   const cost = oxygenCost(p)
   const hazard = hazardAt(p.meta, r.floor)
+  const blast = damage(r.floor)
   const warnings = [
     r.air < cost ? 'Next dig costs 1 heart' : hazard?.extraAirEvery ? `Thin air · Next dig costs ${cost} O₂` : '',
     hazard?.hit ? `${hazard.name} · −1 HP on clear` : '',
+    blast > 1 ? `Mines −${blast} HP` : '',
   ].filter(Boolean)
   get('#air').innerHTML = `<span class="${low ? 'low' : ''}">O₂ ${r.air}/${air}</span>
     <progress max="${air}" value="${r.air}" aria-label="Oxygen"></progress>
@@ -343,7 +345,6 @@ function render(fresh = false) {
     : r.paid ? 'Blast bounty collected' : `Survive a blast for ${gems(bounty(r))}`
   get('#hint').innerHTML = !storage ? 'Storage unavailable · progress is temporary' :
     warnings.length ? warnings.join(' · ') :
-    boss ? `Boss floor · Blasts cost ${damage(r)} hearts` :
     `<span class="controls"><span class="mouse"></span> Dig <span class="mouse right"></span> Flag <b>·</b></span>${tip}`
   if (r.phase === 'idle') home()
   else if (r.phase !== 'play') result()
@@ -605,7 +606,8 @@ function result() {
         ${stops.some(s => s.floor === destination) ? '' : '<p>The mine has no bottom from here. Go as deep as you dare.</p>'}
         ${hazard ? `<p><b>${hazard.name}</b> ${hazardEffect(hazard, p.meta.protection[hazard.from] ?? 0)}.</p>` : ''}
         ${upcoming.length ? `<p><b>${upcoming.map(t => t.name).join(', ')}</b> ${upcoming.length === 1 ? `${upcoming[0].symbol} · ${upcoming[0].hint}. Tap to restore with the ${upcoming[0].gear}.` : 'All clue effects mix.'}</p>` : ''}
-        ${strike ? `<p><b>Guardian</b> Floor ${boss}. Strikes for ${hearts(strike.damage)} every ${strike.interval} digs.</p>` : `<p><b>Boss</b> Floor ${boss}. Mines cost ${damage({ ...r, floor: boss })} hearts.</p>`}
+        ${strike ? `<p><b>Guardian</b> Floor ${boss}. Strikes for ${hearts(strike.damage)} every ${strike.interval} digs.</p>` : ''}
+        <p><b>Mines</b> Cost ${hearts(damage(destination))}, ${damage(boss)} on the boss floor.</p>
         ${layout(destination).pairs && !layout(r.floor).pairs ? '<p><b>Pairs</b> Boards now need two clues read together. See the field guide.</p>' : ''}
       </div>
       ${short.length ? `<p class="risk">You may have to guess some clues.<br>${short.map(t => `${t.gear} restores ${(p.meta.gear[t.floor] ?? 0) * 3} of ${needed} · ${gems(t.prices[p.meta.gear[t.floor] ?? 0])}`).join('<br>')}</p>` : ''}
@@ -617,7 +619,7 @@ function result() {
   } else if (r.phase === 'camp') {
     const boss = r.floor + 1
     const strike = attack(p, boss)
-    panel('Make camp', `<p>Boss on floor ${boss} · Clear every safe tile. Unblocked mines cost ${damage({ ...r, floor: boss })} hearts each.</p>
+    panel('Make camp', `<p>Boss on floor ${boss} · Clear every safe tile. Unblocked mines cost ${damage(boss)} hearts each.</p>
       ${strike ? `<p>The guardian strikes for ${hearts(strike.damage)} every ${strike.interval} digs. A chord that opens ${bigChord} or more tiles pushes the strike back by ${strikeDelay}.</p>` : ''}
       <p>${r.hp} / ${r.max} hearts · Bounty ${gems(bounty(r))}</p>
       <button class="full" id="rest" ${r.hp === r.max ? 'disabled' : ''}>${icon('heart')}${r.hp === r.max ? 'Full health' : 'Rest · Heal 1 heart'}</button>
@@ -862,8 +864,8 @@ button('help').onclick = () => {
     <p>The left 1 touches A and B, so they hold one mine. The 2 touches A, B and C, so its second mine must be C. The right 1 touches B and C. C is its mine, so B is safe and A is the other mine.</p>
     <h3>Watch your oxygen</h3><p>Each dig or chord uses one oxygen. Flags and scans are free. When you run out, a heart buys five more. Every board starts with a full tank.</p>
     <h3>Bank or risk it</h3><p>Each depth has five boards and ends with a boss. After the boss, bank your haul at ×3 and end the run, or go deeper. If you die or start over, you keep the haul at only ×1.</p>
-    <h3>Mines hurt</h3><p>A blast costs 1 heart, or 2 on boss floors. The first one you survive on a floor pays a small bounty. Clearing deeper floors pays far more.</p>
-    <h3>Face the guardians</h3><p>From floor ${guardian}, bosses strike when their countdown runs out. Each dig or chord lowers it by 1. A chord that opens ${bigChord} or more tiles pushes it back by ${strikeDelay}. The last dig counts too. Armour softens strikes but never stops them.</p>
+    <h3>Mines hurt</h3><p>A blast costs 1 heart at first and more the deeper you go, plus 1 on boss floors. The first one you survive on a floor pays a small bounty. Clearing deeper floors pays far more.</p>
+    <h3>Face the guardians</h3><p>From floor ${guardian}, bosses strike when their countdown runs out. Each dig or chord lowers it by 1. A chord that opens ${bigChord} or more tiles pushes it back by ${strikeDelay}. They hit harder and faster the deeper you go. The last dig counts too. Armour softens strikes but never stops them.</p>
     <h3>Read partial clues</h3><p>From floor ${partial}, some numbers are damaged.</p>
     <p>${instruments.map(t => `${t.symbol} ${t.name} · ${t.hint}`).join('<br>')}</p>
     <p>Tap one to restore it with the right instrument. Charges refill on every board. Buy instruments under Upgrades.</p>

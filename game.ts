@@ -190,7 +190,7 @@ export function startRun(p: Profile, floor: number, seed: number) {
   return true
 }
 
-export const damage = (r: Run) => isBoss(r.floor) ? 2 : 1
+export const damage = (floor: number) => Math.max(1, Math.floor(depthOf(floor) / 2)) + Number(isBoss(floor))
 export const bounty = (r: Run) => 1 + rank(r, 'pay')
 
 function target(r: Run, eligible: (i: number) => boolean) {
@@ -317,7 +317,7 @@ function blast(r: Run, i: number, chord: boolean) {
   else if (r.regionShield) r.regionShield = false
   else if (chord && r.insured) r.insured = false
   else {
-    wound(r, damage(r), 'Mine hit')
+    wound(r, damage(r.floor), 'Mine hit')
     if (!r.hp) return 'Mine hit'
     if (!r.paid) r.haul += bounty(r)
     r.paid = true
