@@ -22,7 +22,7 @@ const wide = {
   src: 'hollow', width: 544, height: 306, split: 306,
   lamps: [[72, 121], [474, 108]], glints: [[29, 179], [6, 188], [97, 186], [34, 235], [107, 262], [144, 268], [532, 172], [492, 252], [466, 178], [412, 273]],
   ledges: [[0, 115, 204], [48, 137, 227], [0, 80, 265], [424, 500, 228], [500, 544, 217]], drips: [[90, 227], [128, 227], [430, 228], [452, 262]],
-  falls: [147, 414], eaves: [[0, 80, 101], [468, 544, 87]], eyes: [[150, 150], [122, 60], [396, 78], [418, 140]],
+  falls: [147, 414], eaves: [[0, 80, 101], [468, 544, 87]], eyes: [[150, 150], [122, 60], [396, 78], [466, 246], [150, 150], [492, 222]],
   orb: [138, 138, 25], limbs: [[24, 306, 150], [128, 306, 105], [424, 306, 125], [516, 306, 165]], boulders: [[104, 82, 11], [168, 70, 8], [172, 206, 13], [392, 96, 12], [426, 52, 8], [404, 214, 10]],
   props: {
     dust: [['crate', 12, 192], ['crate', 0, 216], ['crate', 25, 217], ['barrel', 49, 219], ['crate', 3, 269], ['prop', 118, 229],
@@ -31,7 +31,7 @@ const wide = {
     embers: [['basalt', 0, 222], ['basalt', 504, 222], ['stump', 482, 229], ['stump', 120, 230], ['pillars', 6, 312], ['pillars', 462, 316], ['stump', 48, 306], ['stump', 510, 304]],
   },
   gaps: [[70, 212, 15, 14, 48, 212], [82, 212, 15, 14, 109, 212], [410, 213, 15, 14, 429, 213], [506, 214, 20, 13, 486, 214]],
-  broken: [[118, 98, 146], [418, 382, 424]],
+  broken: [[118, 98, 158], [418, 382, 424]],
 } satisfies Scene
 const tall = {
   src: 'shaft', width: 208, height: 450, split: 250,
@@ -106,7 +106,7 @@ function recolour({ data }: ImageData, { hues, sat, light }: Look) {
 export function createCave(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   const still = document.createElement('canvas')
-  const art = { hollow: image('hollow'), shaft: image('shaft'), miner: image('miner'), guardian: image('guardian'), props: image('props') }
+  const art = { hollow: image('hollow'), shaft: image('shaft'), miner: image('miner'), guardian: image('guardian'), props: image('props'), crag: image('crag') }
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const rng: Seed = { seed: 7 }
   const roll = (n: number) => random(rng, n)
@@ -129,7 +129,8 @@ export function createCave(canvas: HTMLCanvasElement) {
   // The guardian in this region's light.
   const golem = document.createElement('canvas')
   let falls: { x: number, source: number, cut: HTMLCanvasElement }[] = []
-  // Frames since the boss was beaten.
+  // The guardian broken along its seams, and the frames since it was beaten.
+  let pieces: { cut: HTMLCanvasElement, x: number, y: number }[] = []
   let fallen: number | undefined
   let motes: { x: number, y: number, speed: number, phase: number }[] = []
   let bats: { x: number, y: number, way: number }[] = []
@@ -158,9 +159,15 @@ export function createCave(canvas: HTMLCanvasElement) {
       for (const [sx, sy, w, h, x, y] of scene.gaps) pen.drawImage(still, sx + left, sy + drop, w, h, x + left, y + drop, w, h)
       for (const [middle, from, to] of scene.broken) {
         for (let x = from; x < to; x++) {
-          // The wall is all upright streaks, so each column closes over the gap from above and below.
-          const top = deck(x, middle) + drop - 14, bottom = top + 21
-          for (let y = top; y < bottom; y++) pen.drawImage(still, x + left, y < top + 10 + x * 7 % 5 ? top - 1 : bottom, 1, 1, x + left, y, 1, 1)
+          // The wall is all upright streaks, so each column closes over the gap from above and below. Past the ledge the gap reaches down over the
+          // doorways.
+          const top = deck(x, middle) + drop - 14, bottom = top + (x < 116 ? 21 : 46)
+          pen.drawImage(still, x + left, top - 1, 1, 1, x + left, top, 1, bottom - top)
+          for (let k = 1; k < 5; k++) {
+            pen.globalAlpha = 1 / (6 - k)
+            pen.drawImage(still, x + left, bottom, 1, 1, x + left, top + k * (bottom - top) / 5 + x % 3, 1, (5 - k) * (bottom - top) / 5 - x % 3)
+          }
+          pen.globalAlpha = 1
         }
         pen.fillStyle = '#1c1220'
         for (const [x, way] of [[from, 1], [to - 1, -1]]) for (let k = 0; k < 13; k++) {
@@ -176,6 +183,17 @@ export function createCave(canvas: HTMLCanvasElement) {
       const [sx, sy, w, h] = props[name]
       const [px, py] = at([x, floor])
       pen.drawImage(art.props, sx, sy, w, h, px, py - h, w, h)
+    }
+    if (look.weather === 'spores' && scene === wide) paintPit(pen)
+    if (look.weather === 'sparks') for (const [from, to, y] of scene.eaves) {
+      // Cracked, glowing rock has grown over the timber.
+      const right = from > scene.width / 2
+      const [px, py] = at([right ? from : to, y])
+      pen.save()
+      pen.translate(px, py - 21)
+      if (!right) pen.scale(-1, 1)
+      pen.drawImage(art.crag, 0, 0)
+      pen.restore()
     }
     falls = look.weather === 'embers' ? (boss && scene === wide ? scene.falls.slice(0, 1) : scene.falls).map(x => paintFall(pen, x)) : []
     if (look.weather === 'sparks') {
@@ -209,9 +227,28 @@ export function createCave(canvas: HTMLCanvasElement) {
       pen.fillStyle = '#a9d9f2'
       pen.fillRect(px, py + 2, 1, x % 9 < 2 ? 2 + roll(7) : 1)
     }
-    if (boss) paintGolem(look.hues)
+    if (boss) {
+      paintGolem(look.hues)
+      if (!pieces.length) breakGolem()
+    }
     motes = Array.from({ length: Math.round(canvas.width * canvas.height / 3400) }, () =>
       ({ x: roll(canvas.width), y: roll(canvas.height), speed: 1 + roll(3), phase: roll(64) }))
+  }
+
+  // In the Abyss the far ledge has broken off. A black crag stands in its place.
+  function paintPit(pen: CanvasRenderingContext2D) {
+    for (let x = 408; x < scene.width; x++) {
+      const face = x / 9 | 0
+      const rise = Math.min(1, (x - 408) / 46)
+      const y = Math.round(scene.height - rise * 118 + Math.abs(x % 26 - 13) * (.6 + grain(x / 26 | 0)) + grain(face) * 7)
+      const [px, py] = at([x, y])
+      pen.fillStyle = '#061014'
+      pen.fillRect(px, py, 1, canvas.height)
+      pen.fillStyle = grain(face + 9) < .5 ? '#0b1c21' : '#081519'
+      pen.fillRect(px, py, 1, 12 + grain(face) * 34)
+      pen.fillStyle = x % 26 < 13 ? '#2f8f86' : '#1b5a5c'
+      pen.fillRect(px, py, 1, 1)
+    }
   }
 
   function paintGolem([rim, glow]: Look['hues']) {
@@ -231,19 +268,67 @@ export function createCave(canvas: HTMLCanvasElement) {
     }
   }
 
+  function breakGolem() {
+    const flat = document.createElement('canvas')
+    const [w, h] = [flat.width, flat.height] = [120, 244]
+    const pen = flat.getContext('2d', { willReadFrequently: true })!
+    pen.drawImage(art.guardian, 0, 0, w, h, 0, 0, w, h)
+    const { data } = pen.getImageData(0, 0, w, h)
+    const seam = (i: number) => data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2] < 95
+    const owner = new Int8Array(w * h).fill(-1)
+    const seeds = Array.from({ length: 24 }, (_, k) => [15 + k % 4 * 30 + grain(k) * 14 - 7, 20 + (k >> 2) * 41 + grain(k + 40) * 20 - 10])
+    for (let start = 0; start < owner.length; start++) {
+      if (owner[start] >= 0 || !data[start * 4 + 3] || seam(start)) continue
+      // Each stone goes whole to the nearest chunk.
+      const stone = [start], seen = new Set(stone)
+      for (const i of stone) for (const j of [i - 1, i + 1, i - w, i + w])
+        if (data[j * 4 + 3] && !seam(j) && !seen.has(j)) { seen.add(j); stone.push(j) }
+      const [mx, my] = [stone.reduce((sum, i) => sum + i % w, 0) / stone.length, stone.reduce((sum, i) => sum + (i / w | 0), 0) / stone.length]
+      const far = seeds.map(([x, y]) => Math.hypot(x - mx, y - my))
+      const nearest = far.indexOf(Math.min(...far))
+      for (const i of stone) owner[i] = nearest
+    }
+    for (let i = 1; i < owner.length; i++) if (owner[i] < 0 && data[i * 4 + 3]) owner[i] = Math.max(owner[i - 1], owner[i - w] ?? -1)
+    pieces = seeds.map(([x, y], k) => {
+      const cut = document.createElement('canvas')
+      cut.width = w
+      cut.height = h
+      const shape = cut.getContext('2d')!
+      for (const [i, o] of owner.entries()) if (o === k) shape.fillRect(i % w, i / w | 0, 1, 1)
+      shape.globalCompositeOperation = 'source-in'
+      shape.drawImage(flat, 0, 0)
+      return { cut, x, y }
+    })
+  }
+
   // The Core's heart: a cracked sun hanging behind the bridge.
   function paintOrb(pen: CanvasRenderingContext2D) {
     const [cx, cy, r] = scene.orb
-    const bands = ['#fffbe0', '#ffe88c', '#ffc24a', '#ff8f3a', '#d9483a', '#8c2338']
+    const bands = ['#fffbe0', '#ffe88c', '#ffc24a', '#ff8f3a', '#cf3f35', '#7a1f30']
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
       const [px, py] = at([cx + x, cy + y])
       const far = Math.hypot(x, y) / r
       if (far > 1 || front[py * canvas.width + px]) continue
       const vein = Math.abs(Math.sin(Math.atan2(y, x) * 4 + far * 5)) < .16 && far > .35
-      const edge = far * 5 + ((x + y & 1) - .5) * .7
+      const edge = far * 5
       pen.fillStyle = bands[Math.max(0, Math.min(5, Math.round(vein ? edge - 2 : edge)))]
       pen.fillRect(px, py, 1, 1)
     }
+    if (scene === tall) return
+    // Spires stand before it with its light on their edges.
+    for (const [from, half, high] of [[-.75, .3, .9], [-.1, .36, .55], [.6, .34, 1.05]]) for (let k = 0; k < r * 2.6; k++) {
+      const [px, py] = at([Math.round(cx + from * r), Math.round(cy + r * (1 - high)) + k])
+      const w = Math.min(Math.round(half * r), (k >> 2) + (k * 5 % 7 ? 0 : 1))
+      // The foot fades into the wall in a few steps.
+      pen.globalAlpha = Math.max(0, Math.min(1, 1.6 - Math.floor((k / r - high) * 8) / 5))
+      pen.fillStyle = '#4a1f31'
+      pen.fillRect(px - w, py, w * 2 + 1, 1)
+      pen.fillStyle = '#33141f'
+      pen.fillRect(px + (w >> 1), py, w - (w >> 1) + 1, 1)
+      pen.fillStyle = k < r ? '#ffb45a' : '#b0525a'
+      pen.fillRect(from > 0 ? px - w : px + w, py, 1, 1)
+    }
+    pen.globalAlpha = 1
   }
 
   // Lava runs behind the scenery: a glowing bed painted once, with a tile of streaks scrolling through a cut-out.
@@ -253,7 +338,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     cut.height = canvas.height
     const cutter = cut.getContext('2d')!
     // It starts where the rock in front of the wall ends.
-    let source = 6
+    let source = scene === tall ? 34 : 6
     while (front[source * canvas.width + x + left] || front[(source + 6) * canvas.width + x + left]) source++
     for (let y = source; y < canvas.height; y++) {
       const wide = Math.min(2 + (y - source >> 1), 3 + Math.round(Math.sin(y / 23 + x) + Math.sin(y / 9) * .6 + y / canvas.height * 2))
@@ -519,10 +604,18 @@ export function createCave(canvas: HTMLCanvasElement) {
     if (recoil) recoil--
     if (fallen !== undefined) {
       fallen++
-      for (let k = 0; k < 128; k++) {
-        const [px, py] = [k % 8 * 15, Math.floor(k / 8) * 15]
-        const t = Math.max(0, fallen - 7 - (k * 7) % 9 - (k >> 4))
-        ctx.drawImage(golem, px, py, 15, 15, x + px + Math.round((px - 52) * t * .05) + (fallen < 9 ? tick % 2 * 2 : 0), y + py - (py > 72 ? 11 : 0) + Math.round(t * t * .55), 15, 15)
+      const floor = canvas.height - 10
+      for (const [k, { cut, x: px, y: py }] of pieces.entries()) {
+        // The legs give way first, and the head comes down after them.
+        const wait = 5 + (244 - py) / 48 + grain(k) * 2
+        const t = Math.max(0, fallen - wait)
+        const sink = Math.round(t * t * .95)
+        const drift = Math.round((px - 60) * t * .05)
+        ctx.drawImage(cut, x + drift + (fallen < 9 ? tick % 2 * 2 : 0), y - (py > 72 ? 11 : 0) + sink)
+        const landed = t - Math.sqrt(Math.max(0, floor - y - py) / .95)
+        if (scene === wide && landed > 0 && landed < 8) for (let n = 0; n < 9; n++)
+          dot(x + px + drift + (n - 4) * (2 + landed), floor - landed * (6 - Math.abs(n - 4)) + landed * landed * .7,
+            looks[depth].weather === 'embers' ? n % 2 ? '#ffe08a' : '#ff9632' : n % 2 ? '#a7a0c4' : '#605a8a', landed < 4 ? 3 : 2)
       }
       if (scene === wide) drawArm(x, y + fallen ** 2 * .5, false)
       // Light breaks out through the head first.
@@ -535,13 +628,15 @@ export function createCave(canvas: HTMLCanvasElement) {
     }
     ctx.drawImage(golem, 0, 73, 120, 171, x + (shake >> 1), y + 62 + (lunge >> 1), 120, 171)
     if (scene === wide && blow === undefined) drawArm(x + (shake >> 1), y + (lunge >> 1), threat > 2)
-    ctx.drawImage(golem, 0, 0, 120, 72, x + shake, y + lunge - (shake >> 1), 120, 72)
+    // On a phone the tips of the horns would poke through the header.
+    const cut = scene === tall ? 9 : 0
+    ctx.drawImage(golem, 0, cut, 120, 72 - cut, x + shake, y + cut + lunge - (shake >> 1), 120, 72 - cut)
     if (recoil) for (let k = 0; k < 6; k++) dot(x + 20 + k * 16 + shake, y + 60 + (9 - recoil) ** 2 * .7 + k * 5 % 9, '#605a8a', 2 + k % 2)
     if (recoil > 5 || tick % 73 < 2 && heat < 3) return
-    const [glow, hot] = [['#7a2c22', '#c4532f'], ['#c4532f', '#ff9a4a'], ['#ff7a35', '#ffd070'], ['#ffb04a', '#fffbe0']][heat]
+    const [glow, hot] = [['#7a2c22', '#c4532f'], ['#f0652c', '#ffb04a'], ['#ff7a35', '#ffd070'], ['#ffb04a', '#fffbe0']][heat]
     const throb = heat > 1 && tick % 8 < 4 ? 1 : 0
     for (const [from, way] of [[30, 1], [89, -1]]) for (let k = 0; k < 19; k++) {
-      const high = Math.min(3 + heat, 2 + (k >> 2)) + throb
+      const high = Math.min(heat ? 4 + heat : 3, 2 + (k >> 2) + (heat && 1)) + throb
       dot(x + shake + from + k * way, y + lunge + 52 - high, glow, 1, high + 1)
       if (k > 5 && k < 15) dot(x + shake + from + k * way, y + lunge + 53 - high, hot, 1, Math.max(1, high - 1))
     }
@@ -571,7 +666,7 @@ export function createCave(canvas: HTMLCanvasElement) {
         dot(x, top - h + round, body, 1, h + 1)
         dot(x, top - h + round, light)
       }
-      if (grain(x + 300) < .62 - corner * .3) continue
+      if (scene === tall || grain(x + 300) < .62 - corner * .3) continue
       const l = Math.round(long * (.3 + corner * .7) * grain(x + 70))
       const sway = weather === 'spores' || weather === 'drips' ? Math.round(Math.sin(tick / 9 + x)) : 0
       dot(x, bottom - round, stem, 1, l)
@@ -635,7 +730,7 @@ export function createCave(canvas: HTMLCanvasElement) {
       if (scene === tall) return
       const scale = innerHeight / canvas.height
       const x = golemX()
-      return { shoulder: { x: (x + 114) * scale, y: (194 + drop) * scale }, fist: { x: (x + 118) * scale, y: (121 + drop) * scale } }
+      return { shoulder: { x: (x + 114) * scale, y: (194 + drop) * scale }, fist: { x: (x + 118) * scale, y: (121 + drop) * scale }, rim: `hsl(${looks[depth].hues[0]} 85% 58%)` }
     },
     flare() { flare = 14 },
     recoil() { recoil = 9 },

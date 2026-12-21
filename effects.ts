@@ -100,6 +100,27 @@ export function createEffects(canvas: HTMLCanvasElement) {
       })
       chips(c, 26, [...rocks, '#ffb347'], 1.2)
       jolt(frame, 5)
+      // Scorched edges on the tiles around, fading out.
+      play(1300, age => {
+        const half = Math.round(c.width / 2)
+        for (let n = 0; n < half * 24; n++) {
+          const [side, out, along] = [n % 4, n % 3, spread(n, -half - 1, half + 1)]
+          if (spread(n + 5, .2, 1) * 1300 < age) continue
+          const [dx, dy] = side < 2 ? [along, (side ? 1 : -1) * (half + out)] : [(side > 2 ? 1 : -1) * (half + out), along]
+          box(c.x + dx, c.y + dy, 1, 1, '#1a1024')
+        }
+      })
+    },
+    // What a hit cost rises from where it happened.
+    cost(tile: Element, text: string) {
+      const r = tile.getBoundingClientRect()
+      const label = document.createElement('span')
+      label.className = 'cost'
+      label.innerHTML = text
+      label.style.left = r.left + r.width / 2 + 'px'
+      label.style.top = r.top + 'px'
+      document.body.append(label)
+      label.animate([{ translate: '-50% -20%', scale: .5 }, { translate: '-50% -110%', scale: 1.2, offset: .15 }, { translate: '-50% -125%', scale: 1, opacity: 1, offset: .8 }, { translate: '-50% -150%', opacity: 0 }], { duration: calm.matches ? 1 : 1000, delay: calm.matches ? 0 : 130, fill: 'backwards' }).onfinish = () => label.remove()
     },
     // The blast flattens against the shield, which then falls apart.
     shield(tile: Element) {
@@ -141,7 +162,7 @@ export function createEffects(canvas: HTMLCanvasElement) {
       }
     },
     // The guardian's fist comes down on the board.
-    strike(board: Element, frame: Element, blocked: boolean, arm?: { shoulder: Spot, fist: Spot }) {
+    strike(board: Element, frame: Element, blocked: boolean, arm?: { shoulder: Spot, fist: Spot, rim: string }) {
       const c = middle(board)
       const rest = c.y - 6
       // It swings in from the guardian beside the board, or around the edge of a phone.
@@ -150,8 +171,10 @@ export function createEffects(canvas: HTMLCanvasElement) {
       play(890, time => {
         const t = Math.min(1, time / 260)
         const back = Math.max(0, time - 560) / 330
-        const x = start.x + (c.x - start.x) * (t * t - back * back)
-        const y = start.y + (rest - start.y) * (t * t - back * back) - (arm ? Math.sin(t * Math.PI) * 14 : 0)
+        // It drops below the chin first, then drives across.
+        const out = t * t - back * back
+        const x = start.x + (c.x - start.x) * out
+        const y = start.y + (rest - start.y) * (arm ? Math.min(1, out * 4) : out)
         const age = time - 130
         if (age > 130 && age < 640) for (let n = 0; n < 9; n++) {
           const angle = n * .7 + .2
@@ -171,7 +194,13 @@ export function createEffects(canvas: HTMLCanvasElement) {
           const [ax, ay] = [Math.round(x + dx * k / long - (flat ? 0 : w / 2)), Math.round(y - 8 + dy * k / long - (flat ? w / 2 : 0))]
           box(ax - (flat ? 0 : 1), ay - (flat ? 1 : 0), flat ? 1 : w + 2, flat ? w + 2 : 1, '#120f24')
           ctx.drawImage(stone, 24 + (flat ? k % 76 : 0), 112 + (flat ? 0 : k % 40), flat ? 1 : w, flat ? w : 1, ax, ay, flat ? 1 : w, flat ? w : 1)
-          box(ax, ay, 1, 1, hide[0])
+          box(ax, ay, 1, 1, arm?.rim ?? hide[0])
+        }
+        // The shoulder stone caps the joint.
+        if (arm) for (let j = -15; j <= 15; j++) {
+          const w = Math.round(Math.sqrt(230 - j * j))
+          ctx.drawImage(stone, 60 - w, 130 + j, w * 2, 1, Math.round(from.x) - w - 4, Math.round(from.y) + j, w * 2, 1)
+          box(from.x + w - 5, from.y + j, 1, 1, arm.rim)
         }
         ctx.drawImage(stone, 120, 0, 40, 46, Math.round(x - 20), Math.round(y - 22), 40, 46)
       })
@@ -182,12 +211,12 @@ export function createEffects(canvas: HTMLCanvasElement) {
     bats(tile: Element) {
       const c = middle(tile)
       const way = c.x * 2 > canvas.width ? 1 : -1
-      play(1500, age => {
+      play(1200, age => {
         for (let n = 0; n < 7; n++) {
-          const t = (age - 120 - n * 70) / 1000
+          const t = (age - 60 - n * 35) / 1000
           if (t < 0) continue
-          const x = c.x + way * (t * spread(n + 2, 50, 190) + t * t * 130)
-          const y = c.y + t * (n * 45 - 190) + Math.cos(t * 13 + n) * 4
+          const x = c.x + (n - 3) * t * 70 + way * t * t * 160
+          const y = c.y - t * spread(n + 4, 260, 360) - t * t * 160 + Math.cos(t * 13 + n) * 4
           const rows = flap[Math.floor(age / 85 + n) % 2]
           for (const [color, dy] of [['#b3a2ea', -1], ['#1a1336', 0]] as const) for (const [j, row] of rows.entries())
             for (const [i, ch] of [...row].entries()) if (ch === '#') box(x + i - 5, y + j + dy, 1, 1, color)
@@ -196,8 +225,8 @@ export function createEffects(canvas: HTMLCanvasElement) {
         }
       })
     },
-    // Glints run over the mines left behind, and crystals fly to the vault.
-    clear(tiles: Element[], vault: Element, crystals: number, delay = 0) {
+    // Glints run over the mines left behind, and crystals fly to the vault. `landed` runs as each arrives, with the share paid so far.
+    clear(tiles: Element[], vault: Element, crystals: number, landed: (share: number) => void, delay = 0) {
       const to = middle(vault)
       const from = tiles.map(middle)
       for (const [k, c] of from.entries()) play(260, age => {
@@ -205,16 +234,20 @@ export function createEffects(canvas: HTMLCanvasElement) {
         box(c.x - r, c.y, r * 2 + 1, 1, '#fff6c0')
         box(c.x, c.y - r, 1, r * 2 + 1, '#fff6c0')
       }, delay + k * 18)
-      for (let n = 0; n < Math.min(crystals, 16); n++) {
+      const count = calm.matches ? 0 : Math.min(crystals, 16)
+      if (count) landed(0)
+      for (let n = 0; n < count; n++) {
+        const start = delay + 60 + n * 16
         const c = from[n * 5 % from.length]
         play(480, age => {
           const t = age / 480
           const x = c.x + (to.x - c.x) * t * t
           const y = c.y + (to.y - c.y) * t * t - Math.sin(t * Math.PI) * 22
           ctx.drawImage(gem, Math.round(x - 5), Math.round(y - 5), 10, 10)
-        }, delay + 120 + n * 28)
+        }, start)
+        setTimeout(landed, start + 480, (n + 1) / count)
+        flash(vault, [{ filter: 'brightness(1.6)', scale: 1.07 }, { filter: 'none', scale: 1 }], 110, start + 480)
       }
-      flash(vault, [{ filter: 'brightness(1.9)', scale: 1.08 }, { filter: 'none', scale: 1 }], 260, delay + 600)
     },
     // On a phone, what is left of the guardian tumbles past the frame.
     rubble(frame: Element) {

@@ -385,7 +385,8 @@ function finish(lead = 0) {
     return effects.collapse(lead + 1100)
   }
   const mines = r.cells.flatMap((n, i) => n === mine && r.cover[i] !== 'open' ? [board.children[i]] : [])
-  effects.clear(mines, button('vault'), r.reward, lead + (beaten ? 900 : 0))
+  const haul = get('#vault small')
+  effects.clear(mines, button('vault'), r.reward, share => haul.textContent = `+${r.haul - Math.round(r.reward * (1 - share))}`, lead + (beaten ? 900 : 0))
   cave.miner('cheer')
   if (beaten) {
     cave.crumble()
@@ -450,7 +451,10 @@ function act(i: number, asFlag: boolean) {
     finish(struck ? 500 : 0)
     if (spent !== undefined) {
       if (r.hp === hp) effects.shield(board.children[spent])
-      else effects.blast(board.children[spent], get('.frame'))
+      else {
+        effects.blast(board.children[spent], get('.frame'))
+        effects.cost(board.children[spent], `−${damage(r.floor)}${icon('heart')}`)
+      }
     }
     if (r.hp < hp) {
       effects.lose(get('.hearts'))
