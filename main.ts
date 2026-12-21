@@ -14,7 +14,7 @@ const board = get('#board')
 const dialog = document.querySelector('dialog')!
 const base = get('#base')
 const cave = createCave(document.querySelector<HTMLCanvasElement>('#cave')!)
-const effects = createEffects(document.querySelector<HTMLCanvasElement>('#effects')!)
+const effects = createEffects(document.querySelector<HTMLCanvasElement>('#overlay')!)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const icon = (name: string) => `<img alt="" src="./assets/${name}.png">`
 const gems = (n: number) => `<span class="gems">${icon('gem')}${n}</span>`

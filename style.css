@@ -17,14 +17,14 @@ body {
   --tile: min((100vw - 54px) / var(--cols), clamp(30px, (100svh - var(--meter, 0px) - clamp(390px, 250px + 19vh, 445px)) / var(--rows), 65px));
 }
 img, canvas { image-rendering: pixelated; user-select: none; pointer-events: none }
-#cave, #effects {
+#cave, #overlay {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 #cave { z-index: -1 }
-#effects { z-index: 2 }
+#overlay { z-index: 2 }
 header, nav, button, .gems, .logo, .mines, .hearts, .hearts span, h1, .status, .tools, #hint, .eyebrow {
   display: flex;
   align-items: center;
