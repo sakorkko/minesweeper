@@ -1,7 +1,6 @@
-export const width = 9
 export const mine = -1
 export type Cover = 'closed' | 'open' | 'flag' | 'mark'
-export type Board = { cells: number[], cover: Cover[] }
+export type Board = { width: number, cells: number[], cover: Cover[] }
 export type Seed = { seed: number }
 
 export function random(state: Seed, limit: number) {
@@ -9,12 +8,19 @@ export function random(state: Seed, limit: number) {
   return Math.floor(state.seed / 2 ** 32 * limit)
 }
 
-const neighbors = Array.from({ length: 90 }, (_, i) =>
-  [-10, -9, -8, -1, 1, 8, 9, 10].map(d => i + d)
-    .filter(j => j >= 0 && Math.abs(i % width - j % width) <= 1))
+const neighbors = new Map<string, number[][]>()
 
-export function around(board: Board, i: number) {
-  return neighbors[i].filter(j => j < board.cells.length)
+export function around({ width, cells }: Board, i: number) {
+  const size = cells.length
+  const key = `${width}x${size}`
+  let table = neighbors.get(key)
+  if (!table) {
+    const offsets = [-width-1, -width, -width+1, -1, 1, width-1, width, width+1]
+    table = cells.map((_, index) => offsets.map(d => index + d)
+      .filter(j => j >= 0 && j < size && Math.abs(index % width - j % width) <= 1))
+    neighbors.set(key, table)
+  }
+  return table[i]
 }
 
 export function reveal(board: Board, i: number): number {
@@ -32,9 +38,9 @@ export function cleared(board: Board) {
 }
 
 // Deduce from visible clues only. Every accepted opening has a path without powers.
-export function solvable({ cells, cover }: Board) {
+export function solvable({ width, cells, cover }: Board) {
   const view = [...cover]
-  const board = { cells, cover: view }
+  const board = { width, cells, cover: view }
   let changed
   do {
     changed = false
@@ -54,17 +60,28 @@ export function solvable({ cells, cover }: Board) {
   return cleared(board)
 }
 
-// One tested opening per floor if the random candidate budget is exhausted.
-export const fallback = [2370102688, 1496556984, 3544009607, 812, 812, 812, 4136495455, 2317057454, 1354031644, 768565188]
+// Columns, rows, mines and a verified fallback seed if random openings run out.
+const layouts = [
+  [9,7,9,2370102688], [9,7,10,1496556984], [9,7,11,3544009607],
+  [9,8,12,812], [9,8,13,812], [9,8,14,812],
+  [9,9,15,4136495455], [9,9,16,2317057454], [9,9,17,1354031644], [9,10,18,768565188],
+  [10,10,19,224395925], [11,10,21,1611197983], [12,11,25,991464815], [12,12,28,563241405],
+  [13,12,30,76067969], [14,12,32,1212988831], [14,13,35,427292932], [15,13,37,1],
+  [16,13,40,823945565], [16,14,43,1604964819],
+]
+
+export function layout(floor: number) {
+  const index = floor <= 10 ? floor - 1 : 10 + Math.floor((floor - 11) / 15)
+  return layouts[Math.min(index, layouts.length - 1)]
+}
 
 export function generate(state: Seed, floor: number): Board {
-  const rows = 7 + Math.floor((floor - 1) / 3)
+  const [width, rows, count, fallback] = layout(floor)
   const size = width * rows
   const indices = Array.from({ length: size }, (_, i) => i)
-  const count = 8 + floor
   for (let attempt = 0; attempt <= 256; attempt++) {
-    const rng = attempt === 256 ? { seed: fallback[floor - 1] } : state
-    const board: Board = { cells: Array(size).fill(0), cover: Array(size).fill('closed') }
+    const rng = attempt === 256 ? { seed: fallback } : state
+    const board: Board = { width, cells: Array(size).fill(0), cover: Array(size).fill('closed') }
     const start = (1 + random(rng, rows - 2)) * width + 1 + random(rng, width - 2)
     const safe = [start, ...around(board, start)]
     const pool = indices.filter(i => !safe.includes(i))
