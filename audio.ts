@@ -34,7 +34,6 @@ export function createAudio(onTrackChange: () => void) {
     level.cancelScheduledValues(now)
     level.setValueAtTime(volume, now)
     level.linearRampToValueAtTime(0, now + 0.25)
-    playing.source.onended = null
     playing.source.stop(now + 0.25)
     playing = undefined
   }
@@ -58,28 +57,13 @@ export function createAudio(onTrackChange: () => void) {
     const now = ctx.currentTime
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.loop = mode !== 'shuffle'
+    source.loop = true
     const gain = ctx.createGain()
     source.connect(gain).connect(background)
-    const level = tracks[track].level
     gain.gain.setValueAtTime(0, now)
-    gain.gain.linearRampToValueAtTime(level, now + 0.25)
-    if (!source.loop) {
-      const end = now + buffer.duration
-      gain.gain.setValueAtTime(level, end - 1)
-      gain.gain.linearRampToValueAtTime(0, end)
-      source.onended = () => {
-        playing = undefined
-        skip()
-      }
-    }
+    gain.gain.linearRampToValueAtTime(tracks[track].level, now + 0.25)
     playing = { source, gain }
     source.start()
-  }
-
-  function skip() {
-    track = track === 'arcade' ? 'lantern2' : 'arcade'
-    void play()
   }
 
   function mix(settings: Profile['audio']) {
@@ -91,12 +75,8 @@ export function createAudio(onTrackChange: () => void) {
       if (audible && !playing && !pending && !failed) void play()
       return
     }
-    const previous = mode
     mode = settings.mode
-    if (mode === 'shuffle') {
-      if (previous === 'arcade' || previous === 'lantern2') return skip()
-      track = Math.random() < 0.5 ? 'arcade' : 'lantern2'
-    } else track = mode === 'ambience' ? 'cave' : mode
+    track = mode === 'ambience' ? 'cave' : mode
     void play()
   }
 
@@ -113,7 +93,7 @@ export function createAudio(onTrackChange: () => void) {
     source.start()
   }
   return {
-    ctx, mix, sound, skip,
+    ctx, mix, sound,
     get title() { return failed ? 'Track unavailable' : tracks[track].title },
   }
 }

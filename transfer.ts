@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { cards, restore, tools, type Profile, type Card, type Tool } from './game.ts'
+import { audioModes, cards, restore, tools, type Profile, type Card, type Tool } from './game.ts'
 import { cleared } from './board.ts'
 import { coreFloors, gates, instruments, strikeInterval, upgradeKeys, upgrades } from './progression.ts'
 
@@ -20,7 +20,7 @@ const profile = v.object({
   }),
   bank: count, best: count, deepest: positive, cleared: count, repaired: v.array(count),
   unlocked: v.array(tool), tool,
-  audio: v.object({ background: volume, effects: volume, mode: v.picklist(['arcade','lantern2','shuffle','ambience']) }),
+  audio: v.object({ background: volume, effects: volume, mode: v.picklist(audioModes) }),
   run: v.object({
     phase: v.picklist(['play','idle']), floor: positive, start: positive, seed: count,
     width: v.pipe(positive, v.maxValue(16)),

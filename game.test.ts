@@ -160,6 +160,12 @@ test('save transfer keeps an active guardian board, paid gear and audio without 
   assert.throws(() => readSaveCode(saveCode(p)))
 })
 
+test('a save that used the removed Shuffle plays the default track and keeps its volumes', () => {
+  const p = sandbox(25)
+  const old = { ...p, audio: { background: 30, effects: 40, mode: 'shuffle' } }
+  assert.deepEqual(readSaveCode(saveCode(old as unknown as Profile)).audio, { background: 30, effects: 40, mode: 'arcade' })
+})
+
 test('save codes that would break or cheat the game are rejected', () => {
   const broken: ((p: Profile) => void)[] = [
     p => { p.run.hp = p.run.max + 1 },

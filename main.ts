@@ -1,7 +1,7 @@
 import { attack, bigChord, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, instruments, instrumentsAt, isBoss, oxygenCost, payout, progression, depthOf, strikeDelay, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
-import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
+import { advance, audioModes, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { around, layout, mine } from './board.ts'
 import { createAudio, type Effect } from './audio.ts'
 import { createCave } from './cave.ts'
@@ -574,35 +574,26 @@ button('sound').onclick = () => {
   panel('Audio', `
     <div class="tabs tracks" aria-label="Background audio" role="group">
       <button id="arcade">Arcade</button><button id="lantern2">Lanterns Below II</button>
-      <button id="shuffle">Shuffle</button><button id="ambience">Ambience</button>
+      <button id="ambience">Ambience</button>
     </div>
-    <div class="player">
-      <div><small id="play-mode"></small><h3 id="track-title" aria-live="polite"></h3></div>
-      <button id="skip" title="Next track" aria-label="Next track">
-        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 3v14l11-7zM14 3h3v14h-3z"/></svg>
-      </button>
-    </div>
+    <div class="player"><small>On loop</small><h3 id="track-title" aria-live="polite"></h3></div>
     <div class="mixer">
       <label for="background" id="background-label"></label><output for="background"></output>
       <input id="background" type="range">
       <label for="effects">Sound effects</label><output for="effects"></output>
       <input id="effects" type="range">
     </div>`)
-  const modes = ['arcade','lantern2','shuffle','ambience'] as const
   function refresh() {
-    for (const mode of modes) button(mode).ariaPressed = String(settings.mode === mode)
-    button('skip').hidden = settings.mode !== 'shuffle'
-    get('#play-mode').textContent = settings.mode === 'shuffle' ? 'Shuffle' : 'On loop'
+    for (const mode of audioModes) button(mode).ariaPressed = String(settings.mode === mode)
     get('#background-label').textContent = settings.mode === 'ambience' ? 'Ambience volume' : 'Music volume'
     showTrack()
   }
-  for (const mode of modes) button(mode).onclick = () => {
+  for (const mode of audioModes) button(mode).onclick = () => {
     settings.mode = mode
     updateSound()
     refresh()
     save()
   }
-  button('skip').onclick = () => audio?.skip()
   for (const key of ['background','effects'] as const) {
     const input = dialog.querySelector<HTMLInputElement>('#' + key)!
     const output = get(`output[for="${key}"]`)

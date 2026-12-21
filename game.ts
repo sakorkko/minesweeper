@@ -57,12 +57,13 @@ export const reward = (floor: number) => 1 + depthOf(floor)
 export const stash = (floor: number) => 2 + depthOf(floor)
 
 type Phase = 'idle' | 'lift' | 'checkpoint' | 'play' | 'draft' | 'camp' | 'next' | 'won' | 'lost'
+export const audioModes = ['arcade', 'lantern2', 'ambience'] as const
 export type Run = ReturnType<typeof newRun>
 export type Profile = {
   meta: Progress,
   repaired: number[], deepest: number, cleared: number,
   bank: number, best: number, unlocked: Tool[], tool: Tool, run: Run
-  audio: { background: number, effects: number, mode: 'arcade' | 'lantern2' | 'shuffle' | 'ambience' }
+  audio: { background: number, effects: number, mode: typeof audioModes[number] }
 }
 
 export function repair(p: Profile, floor: number) {
@@ -146,9 +147,11 @@ function newRun(meta: Progress, tool: Tool, seed: number, start = 1, picks = 0, 
   return run
 }
 
+// Saves from before Shuffle was removed go back to the default track.
 // Saves from before shaped clues: fractured clues turn exact, and the Surveyor becomes the rope with its extra ranks repaid.
 export function restore(p: Profile) {
-  const { run, meta } = p
+  const { run, meta, audio } = p
+  if (!audioModes.includes(audio.mode)) audio.mode = 'arcade'
   if (run.shapes) return p
   run.shapes = {}
   for (const [i, tool] of Object.entries(run.partial)) if (tool === 20) delete run.partial[Number(i)]
