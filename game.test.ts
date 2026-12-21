@@ -2,7 +2,7 @@ import { blocked, buyGear, buyProtection, buyUpgrade, coreFloors, gates, hazards
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { around, layout, generate, mine, random, solvable } from './board.ts'
-import { advance, cards, chordTargets, dig, flag, newProfile, rank, repair, reroll, restore, sandboxProfile, scan, startRun, stops } from './game.ts'
+import { advance, cards, chordTargets, damage, dig, flag, newProfile, rank, reading, restoreClue, repair, reroll, restore, sandboxProfile, scan, startRun, stops, type Profile } from './game.ts'
 
 test('openings are deducible and each fallback seed passes on its first attempt', () => {
   const rng = { seed: 812 }
@@ -98,6 +98,7 @@ test('repair needs the boss and the full price, rides never charge and the surfa
   const p = newProfile(123)
   p.bank = 15
   p.deepest = 10
+  p.fast = false
   p.cleared = 9
   assert.equal(repair(p,11),false)
   assert.equal(startRun(p,11,45),false)
@@ -130,6 +131,7 @@ test('an original save keeps its active board and credits a previous win without
   const { width, start, picks, ...oldRun } = p.run
   const old = { bank: 25, best: 20, unlocked: ['scanner','helmet'], tool: 'helmet', muted: true, run: oldRun }
   const upgraded = restore(JSON.parse(JSON.stringify(old)))
+  assert.equal(upgraded.music,false)
   assert.deepEqual(upgraded.run,p.run)
   assert.equal(upgraded.bank,25)
   assert.equal(upgraded.deepest,10)
@@ -138,41 +140,154 @@ test('an original save keeps its active board and credits a previous win without
   assert.deepEqual(upgraded.unlocked,old.unlocked)
 })
 
-test('equipped surface runs can pass every stop without repairs and earn all five distinct cores', () => {
-  const p = newProfile(123)
-  p.meta = progression(161)
-  p.meta.cores = []
-  p.meta.levels = { tank: 17, armour: 8 }
-  for (const h of hazards) p.meta.protection[h.from] = 2
-  startRun(p,1,123)
+// Use only information on open tiles, spending charges before reading a partial clue.
+function solveVisible(p: Profile) {
   const r = p.run
-  for (let floor = 1; floor <= 155; floor++) {
-    assert.equal(r.floor,floor)
-    for (const [i,n] of r.cells.entries()) if (n !== mine && r.cover[i] === 'closed') dig(p,i)
-    if (floor === 30) {
-      assert.equal(r.phase,'second')
-      assert.equal(p.cleared,29)
-      advance(p,'next')
-      assert.equal(r.floor,30)
-      assert.equal(r.air,200)
-      for (const [i,n] of r.cells.entries()) if (n !== mine && r.cover[i] === 'closed') dig(p,i)
+  while (r.phase === 'play') {
+    const before = r.cover.join()
+    for (let i=0; i<r.cover.length && r.phase === 'play'; i++) {
+      if (r.cover[i] !== 'open') continue
+      if (reading(p,i)) assert.ok(restoreClue(p,i))
+      const nearby = around(r,i)
+      const unknown = nearby.filter(j => r.cover[j] === 'closed')
+      const left = r.cells[i] - nearby.filter(j => ['flag','mark'].includes(r.cover[j])).length
+      if (left === 0) dig(p,i)
+      else if (left === unknown.length) for (const j of unknown) flag(r,j)
     }
-    if (floor % 10 === 0) assert.equal(r.phase,'checkpoint')
-    if (r.phase === 'draft') {
-      assert.equal(new Set(r.offers).size,3)
-      advance(p,r.offers[0])
-    } else advance(p,r.phase === 'camp' ? 'stash' : 'next')
+    assert.notEqual(r.cover.join(),before,`Stalled on floor ${r.floor}`)
   }
-  assert.equal(p.deepest,156)
-  assert.deepEqual(p.meta.cores,coreFloors)
-  assert.equal(p.bank,0)
-  assert.deepEqual(p.repaired,[])
-  assert.ok(r.owned.some(c => rank(r,c) === 3))
-  assert.ok(r.owned.every(c => rank(r,c) <= 3))
+  assert.notEqual(r.phase,'lost')
+}
+
+test('both routes can be solved from visible clues at recommended ranks without taking the lift', () => {
+  for (const fast of [true,false]) {
+    const p = newProfile(123)
+    p.fast = fast
+    p.meta = progression(161)
+    p.meta.cores = []
+    p.meta.levels = { tank: 6, armour: 8 }
+    for (const h of hazards) p.meta.protection[h.from] = 2
+    startRun(p,1,123)
+    const r = p.run
+    const checkpoints = []
+    let boards = 0
+    while (r.floor <= 160) {
+      for (const key of [20,40,60]) p.meta.gear[key] = r.floor > 60 ? 2 : 1
+      assert.equal(damage(r),r.floor % 5 === 0 ? 2 : 1)
+      assert.deepEqual(r.spent,{})
+      solveVisible(p)
+      boards++
+      if (r.phase === 'second') {
+        assert.equal(r.floor,30)
+        assert.equal(p.cleared,29)
+        advance(p,'next')
+        assert.equal(r.air,90)
+        solveVisible(p)
+      }
+      if (r.phase === 'checkpoint') {
+        if (fast) assert.equal(boards % 5,0)
+        checkpoints.push(r.floor)
+      }
+      if (r.floor % 5 === 4) assert.equal(r.phase,'camp')
+      const floor = r.floor
+      if (r.phase === 'draft') {
+        assert.equal(new Set(r.offers).size,3)
+        advance(p,r.offers[0])
+      } else advance(p,r.phase === 'camp' ? 'stash' : 'next')
+      assert.ok(r.floor > floor)
+    }
+    assert.equal(boards,fast ? 55 : 160)
+    if (fast) assert.deepEqual(checkpoints,[5,20,40,60,70,80,90,100,120,140,160])
+    assert.deepEqual(p.meta.cores,coreFloors)
+    assert.equal(p.bank,0)
+    assert.deepEqual(p.repaired,[])
+    assert.ok(r.owned.some(c => rank(r,c) === 3))
+    assert.ok(r.owned.every(c => rank(r,c) <= 3))
+  }
+})
+
+test('playtest banking funds the Lantern, pays once per run and repeats on a new descent', () => {
+  const p = newProfile(678)
+  for (const seed of [123,456]) {
+    const bank = p.bank
+    startRun(p,1,seed)
+    for (let floor=1; floor<=5; floor++) {
+      solveVisible(p)
+      if (floor < 5) advance(p,p.run.phase === 'camp' ? 'stash' : p.run.offers[0])
+    }
+    assert.equal(p.run.phase,'checkpoint')
+    const reward = p.run.haul * 3
+    assert.ok(reward >= 24)
+    advance(p,'return')
+    advance(p,'return')
+    assert.equal(p.bank,bank+reward)
+    assert.ok(buyGear(p,20))
+  }
+  assert.equal(p.meta.gear[20],2)
+})
+
+test('partial clues do not chord or consume oxygen and restoration survives a reload', () => {
+  for (const [floor,price] of [[20,55],[40,100],[60,150]]) {
+    const p = sandboxProfile(newProfile(123), {floor,seed:123,bank:500,health:0,tool:'scanner',owned:[],allStops:false})
+    const r = p.run
+    const i = r.cover.findIndex((_,j) => reading(p,j))
+    const clue = reading(p,i)!
+    assert.equal(clue.tool,floor)
+    if (floor === 20) assert.equal(clue.text,'?')
+    if (floor === 40) assert.ok(clue.text.split('–').map(Number).includes(r.cells[i]))
+    if (floor === 60) {
+      const cardinal = around(r,i).filter(j => i%r.width === j%r.width || Math.floor(i/r.width) === Math.floor(j/r.width))
+      assert.equal(clue.text,'✛'+cardinal.filter(j => r.cells[j] === mine).length)
+    }
+    assert.equal(restoreClue(p,i),false)
+    const before = structuredClone(r)
+    dig(p,i)
+    assert.deepEqual(r,before)
+    assert.ok(buyGear(p,floor))
+    assert.ok(restoreClue(p,i))
+    assert.equal(restoreClue(p,i),false)
+    assert.deepEqual([r.actions,r.air],[0,30])
+    const saved = restore(JSON.parse(JSON.stringify(p)))
+    assert.equal(reading(saved,i),undefined)
+    assert.equal(saved.run.spent[floor],1)
+    assert.ok(buyGear(saved,floor))
+    assert.ok(buyGear(saved,floor))
+    assert.equal(buyGear(saved,floor),false)
+    assert.equal(saved.bank,500-price)
+  }
+})
+
+test('a mixed boss exhausts rank one and a mid-board purchase covers the remaining clues', () => {
+  const p = sandboxProfile(newProfile(123), {floor:70,seed:55,bank:100,health:0,tool:'scanner',owned:[],allStops:false})
+  const r = p.run
+  for (const tool of [20,40,60]) {
+    const indices = Object.keys(r.partial).map(Number).filter(i => r.partial[i] === tool)
+    assert.equal(indices.length,6)
+    p.meta.gear[tool] = 1
+    for (const [k,i] of indices.entries()) {
+      r.cover[i] = 'open'
+      if (k === 3) {
+        assert.equal(restoreClue(p,i),false)
+        assert.ok(buyGear(p,tool))
+      }
+      assert.ok(restoreClue(p,i))
+    }
+  }
+  assert.equal(p.bank,7)
+})
+
+test('pre-instrument gear preserves paid items and an active full-route board', () => {
+  const p = newProfile(123)
+  const {fast, partial, spent, ...run} = p.run
+  const old = {...p,deepest:21,meta:{...p.meta,gear:[40,80]},run}
+  const saved = restore(JSON.parse(JSON.stringify(old)))
+  assert.deepEqual(saved.meta.gear,{20:3,40:3,80:1})
+  assert.deepEqual(saved.run,p.run)
 })
 
 test('each repaired stop grants two picks per ten floors up to ten with no skipped rewards', () => {
   const p = newProfile(123)
+  p.fast = false
   p.cleared = 150
   p.meta = progression(151)
   for (const stop of stops) {
@@ -265,9 +380,9 @@ test('every gate blocks walking, elevator repairs and rides until the permanent 
     p.repaired.push(next)
     assert.equal(startRun(p,next,111),false)
     const balance = p.bank
-    if (gate.cost) {
+    if (gate.prices.length) {
       assert.ok(buyGear(p,gate.floor))
-      assert.equal(buyGear(p,gate.floor),false)
+      assert.equal(p.meta.gear[gate.floor],1)
     } else {
       assert.equal(buyGear(p,100),false)
       p.meta.cores = coreFloors.slice(0,4)
@@ -275,7 +390,7 @@ test('every gate blocks walking, elevator repairs and rides until the permanent 
       assert.equal(p.run.floor,100)
       p.meta.cores.push(100)
     }
-    assert.equal(p.bank,balance-gate.cost)
+    assert.equal(p.bank,balance-(gate.prices[0] ?? 0))
     advance(p,'next')
     assert.equal(p.run.floor,next)
   }

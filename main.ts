@@ -1,7 +1,7 @@
-import { attack, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, oxygenCost, payout, progression, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
+import { attack, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, instruments, instrumentsAt, isBoss, oxygenCost, payout, progression, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
-import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, scan, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
+import { advance, bounty, cards, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, nextFloor, reading, restoreClue, scan, testDepth, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { mine } from './board.ts'
 
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -9,6 +9,8 @@ const button = (id: string) => document.querySelector<HTMLButtonElement>('#' + i
 const board = get('#board')
 const zoom = button('zoom')
 const dialog = document.querySelector('dialog')!
+const base = get('#base')
+const music = document.querySelector('audio')!
 const icon = (name: string) => `<img alt="" src="./assets/${name}.png">`
 const gems = (n: number) => `<span class="gems">${icon('gem')}${n}</span>`
 const key = 'minebound-v1'
@@ -47,6 +49,21 @@ function notify(text: string) {
   messageTimer = window.setTimeout(() => box.classList.remove('visible'), 1900)
 }
 
+function playMusic() {
+  if (!p.music || document.hidden) music.pause()
+  else if (music.paused) void music.play().catch(() => {
+    // Mobile browsers may require another gesture after switching tabs.
+    document.addEventListener('click', playMusic, { once: true })
+  })
+}
+document.addEventListener('click', playMusic, { once: true })
+button('music').onclick = () => {
+  p.music = !p.music
+  updateSound()
+  playMusic()
+  save()
+}
+
 function tone(...notes: number[]) {
   if (p.muted || !window.AudioContext) return
   audio ??= new AudioContext()
@@ -73,10 +90,15 @@ function tile(i: number) {
   cell.dataset.index = String(i)
   const open = state === 'open'
   const exposed = n === mine && open
-  const label = open ? exposed ? 'Spent mine' : n || 'Empty' : { closed: 'Covered', mark: 'Marked mine', flag: 'Flag' }[state]
+  const clue = reading(p,i)
+  const label = clue ? clue.label + (charges(p,clue.tool) ? ', tap to restore' : ', no charges') : open ? exposed ? 'Spent mine' : n || 'Empty' : { closed: 'Covered', mark: 'Marked mine', flag: 'Flag' }[state]
   cell.ariaLabel = `Row ${Math.floor(i / width) + 1}, column ${i % width + 1}, ${label}`
   cell.className = open ? exposed ? 'exploded' : 'open n' + n : 'rock ' + state
-  if (open) cell.innerHTML = exposed ? icon('mine') : n ? String(n) : ''
+  if (clue) {
+    cell.className = 'open partial tool' + clue.tool
+    cell.textContent = clue.text
+    cell.title = clue.label
+  } else if (open) cell.innerHTML = exposed ? icon('mine') : n ? String(n) : ''
   else if (state !== 'closed') cell.innerHTML = icon(state)
   else if (sandbox?.showMines && n === mine) {
     cell.innerHTML = icon('mine')
@@ -99,7 +121,8 @@ function drawBoard(fresh: boolean) {
     const focus = board.contains(document.activeElement)
     for (const [i, state] of r.cover.entries()) {
       const old = board.children[i]
-      if (old.classList.contains(state) || old.classList.contains('exploded')) continue
+      if (old.classList.contains('exploded')) continue
+      if (old.classList.contains(state) && (!old.classList.contains('partial') || reading(p,i))) continue
       const next = tile(i)
       old.replaceWith(next)
       if (state === 'open') next.classList.add('reveal')
@@ -134,6 +157,8 @@ function save() {
   } catch { storage = false }
 }
 
+document.onvisibilitychange = playMusic
+
 function render(fresh = false) {
   base.hidden = true
   base.replaceChildren()
@@ -145,12 +170,12 @@ function render(fresh = false) {
     zoom.textContent = 'Fit board'
     get('#message').classList.remove('visible')
   }
-  const boss = damage(r) === 2
+  const boss = isBoss(r.floor)
   document.body.style.setProperty('--tone', ((Math.floor((r.floor - 1) / 20) * 55) % 360) + 'deg')
   document.body.style.setProperty('--cols', String(r.width))
   document.body.classList.toggle('boss', boss)
   document.body.style.setProperty('--rows', String(r.cells.length / r.width))
-  get('h1').innerHTML = `<i></i>${boss ? r.floor === 5 ? 'The Crusher' : 'Shaft Guardian' : region(r.floor)}<i></i>`
+  get('h1').innerHTML = `<i></i>${boss ? r.floor % 10 ? 'The Crusher' : 'Shaft Guardian' : region(r.floor)}<i></i>`
   button('vault').innerHTML = gems(p.bank + (['lost','won'].includes(r.phase) ? 0 : r.haul))
   updateSound()
   let remaining = 0
@@ -180,6 +205,13 @@ function render(fresh = false) {
     <progress max="${air}" value="${r.air}" aria-label="Oxygen"></progress>
     <button id="workshop">Upgrades</button>`
   button('workshop').onclick = () => workshop()
+  const depth = testDepth(r.floor)
+  const active = instrumentsAt(r.floor).filter(t => p.meta.gear[t.floor] !== 3)
+  get('#readings').innerHTML = (r.fast ? `<span>Depth ${depth.number} · ${r.floor - depth.start + 1}/5</span>` : '') +
+    active.map(t => `<button class="tool${t.floor}" title="${t.hint} · ${t.gear}" aria-label="${t.gear}, ${charges(p,t.floor)} charges, open workshop">${t.symbol} ${active.length === 1 ? t.gear : ''} ×${charges(p,t.floor)}</button>`).join('')
+  get('#readings').onclick = event => {
+    if ((event.target as Element).closest('button')) workshop('Gates')
+  }
   drawBoard(fresh)
   board.classList.toggle('flagging', flagging)
   button('dig').ariaPressed = String(!flagging)
@@ -188,7 +220,7 @@ function render(fresh = false) {
   button('scan').disabled = !r.scans
   button('build').innerHTML = icon('cards') + (r.owned.length ? `<small>${r.owned.length}</small>` : '')
   const tip = r.floor === 1 && !r.chords && !r.paid
-    ? '<span class="chord-hint">Click a number to chord</span>'
+    ? `<span class="chord-hint">Click a number to chord</span><span class="hold-hint">Tap to ${flagging ? 'flag · Hold to dig' : 'dig · Hold to flag'}</span>`
     : r.paid ? 'Blast bounty collected' : `Survive a blast for ${gems(bounty(r))}`
   get('#hint').innerHTML = !storage ? 'Storage unavailable · progress is temporary' :
     warnings.length ? warnings.join(' · ') :
@@ -200,6 +232,17 @@ function render(fresh = false) {
 
 function act(i: number, asFlag: boolean) {
   if (r.phase !== 'play') return
+  const clue = reading(p,i)
+  if (clue && !asFlag) {
+    const tool = instruments.find(t => t.floor === clue.tool)!
+    if (!restoreClue(p,i)) {
+      notify(p.meta.gear[clue.tool] ? `${tool.gear} out of charges` : `Needs ${tool.gear} · See Upgrades`)
+      return
+    }
+    tone(480,720)
+    render()
+    return
+  }
   const haul = r.haul
   const old = r.cover.join()
   const chords = r.chords
@@ -218,7 +261,7 @@ function act(i: number, asFlag: boolean) {
     tone(340, 510, 680)
     if (r.owned.includes('combo') && r.chords === 2) notify(`Double Tap · +${rank(r, 'combo')} on clear`)
   } else if (asFlag) tone(410, 560)
-  else tone(230 + Math.max(0, r.cells[i]) * 60)
+  else tone(reading(p,i) ? 370 : 230 + Math.max(0, r.cells[i]) * 60)
   render()
 }
 
@@ -235,8 +278,35 @@ board.onclick = event => {
   const i = cellIndex(event)
   if (i !== undefined) act(i, flagging && r.cover[i] !== 'open')
 }
+let touching = false
+let pressTimer: number
+board.ontouchstart = event => {
+  clearTimeout(pressTimer)
+  if (event.touches.length !== 1) return
+  const i = cellIndex(event)
+  if (i === undefined) return
+  const origin = event.touches[0]
+  const cell = board.children[i] as HTMLElement
+  touching = true
+  let held = false
+  cell.ontouchmove = event => {
+    const t = event.touches[0]
+    if (Math.hypot(t.clientX - origin.clientX, t.clientY - origin.clientY) > 10) clearTimeout(pressTimer)
+  }
+  // The press replaces the tile. Its touchend no longer bubbles to the board.
+  cell.ontouchend = cell.ontouchcancel = event => {
+    clearTimeout(pressTimer)
+    touching = false
+    if (held && event.cancelable) event.preventDefault()
+  }
+  if (r.cover[i] !== 'open') pressTimer = window.setTimeout(() => {
+    held = true
+    act(i, !flagging)
+  }, 420)
+}
 board.oncontextmenu = event => {
   event.preventDefault()
+  if (touching || event.pointerType === 'touch') return
   const i = cellIndex(event)
   if (i !== undefined) act(i, true)
 }
@@ -328,24 +398,33 @@ function result() {
       <button class="primary" id="next">Fight the second stage</button>`, 'Floor 30 · Stage 1 cleared', false)
     button('next').onclick = () => descend('next')
   } else if (r.phase === 'checkpoint') {
+    const destination = nextFloor(r)
     const stop = stops.find(s => s.floor === r.floor + 1)
-    const gate = blocked(p.meta, r.floor + 1)
+    const gate = blocked(p.meta, destination)
+    const upcoming = instrumentsAt(destination)
+    const needed = destination > 60 ? 6 : 3
+    const short = upcoming.filter(t => (p.meta.gear[t.floor] ?? 0) * 3 < needed)
     panel(gate ? gate.name : 'Guardian defeated', `
       ${coreFloors.includes(r.floor) ? `<p>Guardian cores · ${p.meta.cores.length} / 5</p>` : ''}
-      ${gate ? `<p>Floor ${r.floor + 1} requires ${gate.gear}${gate.cost ? ' · ' + gems(gate.cost) : ''}.</p>
+      ${r.fast ? `<p>Depth ${testDepth(destination).number} · Floors ${destination}–${destination+4} · ${upcoming.map(t => t.name).join(' + ')}</p>` : ''}
+      ${upcoming.length === 1 ? `<p>${upcoming[0].symbol} · ${upcoming[0].hint}. Tap to restore with the ${upcoming[0].gear}.</p>` : ''}
+      ${short.length ? `<p class="risk">You may need to guess. Up to ${needed} readings per tool.<br>${short.map(t => t.gear + ' · ' + (p.meta.gear[t.floor] ?? 0) * 3 + '/' + needed + ' · ' + gems(t.prices[p.meta.gear[t.floor] ?? 0])).join('<br>')}</p>` : ''}
+      ${gate ? `<p>Floor ${destination} requires ${gate.gear}${gate.prices.length ? ' · ' + gems(gate.prices[0]) : ''}.</p>
         <p>Spend banked crystals now or return to camp to bank this haul.</p>
         <button class="primary" id="gate">View gate equipment</button>` :
         `${stop && !p.repaired.includes(stop.floor) ? `<p>Repair stop ${stop.floor} for ${gems(stop.cost)} at camp or keep walking for free.</p>` : ''}
-        <button class="primary" id="next">Continue to floor ${r.floor + 1}</button>`}
-      <p>Haul ${gems(r.haul)} · ${r.hp} / ${r.max} hearts</p>
-      <button class="full" id="return">Bank ${gems(payout(p))} &amp; return to camp</button>`, title, false)
-    if (gate) button('gate').onclick = () => workshop('Gates')
-    else button('next').onclick = () => descend('next')
+        <button class="primary" id="next">Continue to floor ${destination}</button>
+        ${short.length ? '<button class="full" id="gate">View instruments</button>' : ''}`}
+      <p>Haul ${gems(r.haul)}${r.fast ? ' ×3' : ''} · ${r.hp} / ${r.max} hearts</p>
+      <button class="full" id="return">Bank ${gems(payout(p))} &amp; leave</button>`, title, false)
+    if (gate || short.length) button('gate').onclick = () => workshop('Gates')
+    if (!gate) button('next').onclick = () => descend('next')
     button('return').onclick = () => descend('return')
   } else if (r.phase === 'camp') {
     const strike = attack(p, r.floor + 1)
-    panel('Make camp', `<p>Boss ahead · Every unblocked mine costs 2 hearts.</p>
-      ${strike ? `<p>${r.floor === 29 ? 'Two boards. ' : ''}Guardian hits for ${strike} hearts every 12 digs.</p>` : ''}
+    panel('Make camp', `<p>Boss on floor ${r.floor + 1} · Clear every safe tile. Unblocked mines cost 2 hearts each.</p>
+      ${r.floor === 29 ? '<p>Two boards share one health bar.</p>' : ''}
+      ${strike ? `<p>The boss hits for ${strike} ${strike === 1 ? 'heart' : 'hearts'} every 12 digs.</p>` : ''}
       <p>${r.hp} / ${r.max} hearts · Bounty ${gems(4 + 2 * rank(r,'pay'))}</p>
       <button class="full" id="rest" ${r.hp === r.max ? 'disabled' : ''}>${icon('heart')}${r.hp === r.max ? 'Full health' : 'Rest · Heal 1 heart'}</button>
       <button class="full" id="stash">${icon('gem')}Take 3 crystals</button>`, title, false)
@@ -371,8 +450,6 @@ function launch(floor: number) {
   render(true)
 }
 
-const base = get('#base')
-
 function home() {
   dialog.close()
   if (r.phase === 'won' || r.phase === 'lost') {
@@ -392,13 +469,14 @@ function home() {
       <div class="camp-stats"><span>Deepest · ${p.deepest}</span><span>${icon('heart')}${3 + (p.meta.levels.health ?? 0)}</span>
         <span>O₂ ${capacity(p.meta)}</span><span>${icon('shield')}${p.meta.levels.armour ?? 0}</span></div>
       <button class="primary" id="start">${icon('pick')}${resume ? 'Resume floor ' + r.floor : 'Start expedition'}</button>
+      <button id="route" aria-pressed="${p.fast}">${resume ? 'Next run · ' : ''}${p.fast ? 'Playtest · 5 boards/depth · ×3 bank' : 'Full route · Every floor · ×1 bank'} ⇄</button>
       <div class="camp-grid">
         <button id="base-upgrade">${icon('gem')}Upgrades</button>
         <button id="base-lift">${icon('mark')}Elevator</button>
         <button id="base-tool">${icon(tools[p.tool].icon)}${tools[p.tool].name}</button>
         <button id="base-guide">${icon('cards')}Field guide</button>
       </div>
-      <button id="goal">${gate ? `<span>Gate · Floor ${gate.floor}</span>${gate.gear} ${gate.cost ? gems(gate.cost) : p.meta.cores.length + '/5'}` : 'All gates open · Endless descent'}</button>
+      <button id="goal">${gate ? `<span>Gate · Floor ${gate.floor}</span>${gate.gear} ${gate.prices.length ? gems(gate.prices[0]) : p.meta.cores.length + '/5'}` : 'All gates open · Endless descent'}</button>
     </div>
     <button id="dev-link">Developer settings</button>`
   button('start').onclick = () => {
@@ -406,6 +484,7 @@ function home() {
     base.hidden = true
     render(true)
   }
+  button('route').onclick = () => { p.fast = !p.fast; save(); home() }
   button('base-upgrade').onclick = () => workshop()
   button('base-lift').onclick = () => camp()
   button('base-tool').onclick = vault
@@ -433,15 +512,21 @@ function workshop(tab: 'Upgrades' | 'Protection' | 'Gates' = 'Upgrades', scroll 
     return row(`${h.gear} · ${level}/2`, `${h.from}${h.until === Infinity ? '+' : '–' + h.until} · ${h.name}. ${effect}.`,'shield',h.cost * (level + 1),level === 2,String(h.from))
   })
   else rows = gates.map(g => {
-    const ready = g.cost ? p.meta.gear.includes(g.floor) : coreFloors.length === p.meta.cores.length
+    const level = p.meta.gear[g.floor] ?? 0
+    const cost = g.prices[level]
+    if ('symbol' in g) {
+      const effect = level === 3 ? 'Always exact' : 'Next · ' + ['3 restores per board','6 restores per board','Always exact'][level]
+      return row(`${g.gear} · ${level}/3`, `${g.symbol} ${g.name} · ${g.hint}. ${effect}. Gate ${g.floor}.`, 'scan',cost,!cost,String(g.floor))
+    }
     const missing = coreFloors.filter(f => !p.meta.cores.includes(f))
-    const detail = g.cost || ready ? g.name : 'Beat guardians on ' + missing.join(', ')
-    return row(g.gear, `After floor ${g.floor} · ${detail}`,g.cost ? 'pick' : 'gem',g.cost,ready,String(g.floor))
+    const ready = g.prices.length ? !!level : !missing.length
+    const detail = g.prices.length || ready ? g.name : 'Beat guardians on ' + missing.join(', ')
+    return row(g.gear, `After floor ${g.floor} · ${detail}`,g.prices.length ? 'pick' : 'gem',cost,ready,String(g.floor))
   })
   const tabs = ['Upgrades','Protection','Gates'] as const
   panel('Workshop', `
     <div class="tabs">${tabs.map(name => `<button aria-pressed="${tab === name}" id="tab-${name}">${name}</button>`).join('')}</div>
-    <p>${tab === 'Gates' ? 'Required for walking and elevator rides. Each purchase lasts forever.' : tab === 'Protection' ? 'First rank halves the frequency. Second rank grants immunity.' : 'Permanent improvements. Starting cards apply on your next expedition.'}</p>
+    <p>${tab === 'Gates' ? 'One charge reveals one clue. Rank 1 opens the gate. Rank 2 covers mixed boards. Rank 3 reveals clues automatically.' : tab === 'Protection' ? 'First rank halves the frequency. Second rank grants immunity.' : 'Permanent improvements. Starting cards apply on your next expedition.'}</p>
     <div class="stock-list">${rows.join('')}</div>
     <button class="full" id="back">Back</button>`, `Bank ${gems(p.bank)}`)
   function back() {
@@ -477,11 +562,12 @@ function camp(scroll = 0) {
     const ready = floor === 1 || (!gate && p.repaired.includes(floor))
     const locked = !ready && (gate || p.cleared < floor - 1)
     const record = p.deepest >= floor && (!stations[index + 1] || p.deepest < floor + 10)
-    const label = floor === 1 ? 'Surface' : region(floor)
+    const landing = p.fast ? testDepth(floor).start : floor
+    const label = floor === 1 ? 'Surface' : region(landing)
     return `<div class="station ${ready ? 'lit' : locked ? 'locked' : 'broken'}">
       <div class="rail">${ready ? '<span class="cage"></span>' : '<i></i>'}</div>
       <div class="stop">
-        <h3>${floor} · ${label}</h3>
+        <h3>${floor}${landing === floor ? '' : ' → ' + landing} · ${label}</h3>
         <p>${gate && p.cleared >= floor - 1 ? 'Requires ' + gate.gear : locked ? `Beat the floor ${floor - 1} guardian` : picks ? `Choose ${picks} starting cards` : 'Full descent · No starting cards'}</p>
         ${record ? `<small>${icon('miner')} Record · Floor ${p.deepest}</small>` : ''}
       </div>
@@ -494,7 +580,7 @@ function camp(scroll = 0) {
     <div class="camp-art">${icon('miner')}</div>
     <div class="camp-bar">Vault ${gems(p.bank)}<span>${p.repaired.length} / ${stops.length} repaired</span></div>
     <div class="shaft">${rows}</div>
-    <p>Repair once, ride free forever. Gear is required beyond each gate.</p>
+    <p>${p.fast ? 'Playtest · Stops lead to the next five-board depth.' : 'Full route · Ride to the exact floor.'} Repair once, ride free forever.</p>
     <button class="full" id="camp-gear">Gate equipment</button>
     <button class="full" id="camp-back">${!base.hidden ? 'Back to camp' : active ? 'Resume floor ' + r.floor : 'Tool'} · ${tools[active ? r.tool : p.tool].name}${active ? '' : ' · Change'}</button>`,
     'Mining camp', active || !base.hidden)
@@ -517,9 +603,9 @@ function camp(scroll = 0) {
     }
     const floor = Number(target.dataset.ride)
     if (!active) return launch(floor)
-    panel('Leave this run?', `<p>Starting at floor ${floor} gives up your current cards and ${r.haul} unbanked crystals. Your repairs stay unlocked.</p>
+    panel('Leave this run?', `<p>Starting at floor ${p.fast ? testDepth(floor).start : floor} gives up your current cards and ${r.haul} unbanked crystals. Your repairs stay unlocked.</p>
       <button class="primary" id="keep">Back to elevator</button>
-      <button class="full" id="confirm">Start over at floor ${floor}</button>`)
+      <button class="full" id="confirm">Start over at floor ${p.fast ? testDepth(floor).start : floor}</button>`)
     button('keep').onclick = () => camp(y)
     button('confirm').onclick = () => launch(floor)
   }
@@ -558,14 +644,17 @@ function vault() {
 button('vault').onclick = vault
 button('help').onclick = () => panel('How to play', `
   <div class="guide">
-    <h3>Dig every safe tile</h3><p>Each number counts mines in the eight surrounding tiles. Your opening is safe and every board can be solved by deduction.</p>
-    <h3>Flag and chord</h3><p>Right-click or switch to Flag to mark a mine. Repeat to remove it. Blue flags come from powers. Click a number when adjacent flags and spent mines match it to dig the rest. Wrong flags can cost hearts.</p>
+    <h3>Dig every safe tile</h3><p>Each number counts mines in the eight surrounding tiles. Your opening is safe. With the recommended instruments, every board has a logical solution.</p>
+    <h3>Flag and chord</h3><p>Right-click or use Flag to mark a mine. Flag again to remove it. On a phone, hold to flag in Dig mode or dig in Flag mode. Blue flags come from powers. Click a number when adjacent flags and spent mines match it to dig the rest. Wrong flags can cost hearts.</p>
     <h3>Watch your oxygen</h3><p>Each dig or chord uses one oxygen. Flags, cascades, scans and thinking are free. When short, a heart buys five oxygen automatically. Every board starts with a full tank.</p>
-    <h3>Survive the depths</h3><p>Hazards start on floor 11. From floor 30, guardians attack every 12 digs or chords, even on the last move. Sonar stops the first strike. Armour reduces each strike. Floor 30 has two stages.</p>
+    <h3>Read the depths</h3><p>Playtest skips ahead after five boards. Bank triple crystals when you leave or die. Switch to the full route at camp for your next run.</p>
+    <p>Darkness hides a number (?). Static gives two possibilities (1–2). Fractures (✛) count only up, down, left and right. All three mix from floor 61.</p>
+    <p>Tap a partial clue to restore its exact number before chording. You need rank 1 for single effects and rank 2 for mixed floors to avoid guesses. Charges refill each board and cost no oxygen.</p>
+    <h3>Survive the depths</h3><p>Hazards start on floor 11. Every fifth floor is a boss. From floor 30, guardians attack every 12 digs or chords, even on the last move. Sonar stops the first strike. Armour reduces each strike. Floor 30 has two stages.</p>
     <h3>Upgrade between runs</h3><p>Use Upgrades to spend banked crystals. Every 20 floors through 160, a barrier requires permanent gear, even on elevator rides. Collect one core from each guardian on floors 60, 70, 80, 90 and 100.</p>
-    <h3>Spend a heart?</h3><p>Survive your first unblocked blast each floor for ${gems(bounty(r))}. Blasts cost 1 heart, or 2 on floor 5 and every tenth floor. Spent mines stay on the board.</p>
-    <h3>Build your run</h3><p>Draft six times in the first ten floors, then twice per ten floors while three choices remain. Some cards stack up to three times. Scan opens a random unflagged safe tile.</p>
-    <h3>Ride the elevator</h3><p>Every tenth floor, defeat the guardian to reach a new stop up to floor 151. Keep descending or return with your haul. Tap the floor number to repair stops with banked crystals. Start from any repaired stop or the surface for free.</p>
+    <h3>Spend a heart?</h3><p>Survive your first unblocked blast each floor for ${gems(bounty(r))}. Blasts cost 1 heart, or 2 on every boss floor. Spent mines stay on the board.</p>
+    <h3>Build your run</h3><p>Choose a power after each of the first three boards. More drafts appear as you descend. Some cards stack up to three times. Scan opens a random unflagged safe tile.</p>
+    <h3>Ride the elevator</h3><p>Stops run from floor 11 to 151. In playtest mode, rides take you to the start of the corresponding five-board depth. Keep descending or return with your haul. Tap the floor number to repair stops with banked crystals. Start from any repaired stop or the surface for free.</p>
     <p>Arrow keys move · Enter digs or flags · D dig mode · F flag mode · S scan</p>
   </div>`)
 button('build').onclick = () => panel('Your build', `
@@ -606,7 +695,7 @@ function developerSettings() {
     </fieldset>`).join('')
 
   panel('Developer settings', `
-    <p>Changes stay in this tab. A floor jump grants the gear and cores required to reach that floor.</p>
+    <p>Changes stay in this tab. Auto grants prior gates, cores and rank 1 instruments. Set ranks below to override.</p>
     <form id="settings">
       <div class="parameters">
         <label>Floor<input name="floor" type="number" min="1" max="999999" required value="${r.floor}"></label>
@@ -620,12 +709,13 @@ function developerSettings() {
       <div class="options">
         <label><input name="mines" type="checkbox" ${sandbox?.showMines ? 'checked' : ''}>Show mines</label>
         <label><input name="stops" type="checkbox" ${p.repaired.length === stops.length ? 'checked' : ''}>Repair all stops</label>
-        <button id="boss" type="button">Next guardian</button>
+        <button id="boss" type="button">Next boss</button>
         <button id="reroll" type="button">New seed</button>
       </div>
       <details class="meta-test"><summary>Permanent upgrades &amp; hazards</summary>
         <div class="parameters">
           ${upgradeKeys.map(key => `<label>${upgrades[key].name}<input type="number" required name="level-${key}" min="0" max="${upgrades[key].max}" value="${p.meta.levels[key] ?? 0}"></label>`).join('')}
+          ${instruments.map(t => `<label>${t.gear}<select name="tool-${t.floor}"><option value="">Auto</option>${[0,1,2,3].map(n => `<option>${n}</option>`).join('')}</select></label>`).join('')}
           <label>Oxygen<input type="number" min="0" max="200" name="air" placeholder="Full"></label>
           <label>Protection<select name="protection"><option value="">Current</option><option value="0">None</option><option value="1">Partial</option><option value="2">Immune</option></select></label>
         </div>
@@ -651,7 +741,7 @@ function developerSettings() {
   }
   const form = document.querySelector<HTMLFormElement>('#settings')!
   const floor = form.querySelector<HTMLInputElement>('[name=floor]')!
-  button('boss').onclick = () => { floor.valueAsNumber = (Math.floor((floor.valueAsNumber || 1) / 10) + 1) * 10 }
+  button('boss').onclick = () => { floor.valueAsNumber = (Math.floor((floor.valueAsNumber || 1) / 5) + 1) * 5 }
   button('reroll').onclick = () => { form.querySelector<HTMLInputElement>('[name=seed]')!.valueAsNumber = seed() }
   const selectors = form.querySelectorAll<HTMLSelectElement>('.ranks select')
   const life = form.querySelector<HTMLSelectElement>('[name=life]')!
@@ -664,6 +754,7 @@ function developerSettings() {
     button(id).onclick = () => {
       const max = id === 'max-meta'
       for (const input of form.querySelectorAll<HTMLInputElement>('[name^=level-]')) input.value = max ? input.max : '0'
+      for (const select of form.querySelectorAll<HTMLSelectElement>('[name^=tool-]')) select.value = max ? '3' : '0'
       protection.value = max ? '2' : '0'
       openGates.checked = max
       updateHealth()
@@ -689,6 +780,7 @@ function developerSettings() {
     if (storage) campaign = load()
     p = campaign
     r = p.run
+    playMusic()
     dialog.close()
     render(true)
   }
@@ -696,6 +788,11 @@ function developerSettings() {
     event.preventDefault()
     const data = new FormData(form)
     const meta = progression(openGates.checked ? Infinity : floor.valueAsNumber)
+    for (const t of instruments) {
+      const rank = data.get('tool-' + t.floor)
+      if (rank !== '') meta.gear[t.floor] = Number(rank)
+      else if (!openGates.checked && meta.gear[t.floor]) meta.gear[t.floor] = 1
+    }
     for (const key of upgradeKeys) meta.levels[key] = Number(data.get('level-' + key))
     for (const h of hazards) meta.protection[h.from] = protection.value === '' ? p.meta.protection[h.from] : Number(protection.value)
     const settings = {
@@ -708,6 +805,7 @@ function developerSettings() {
     p = sandboxProfile(campaign, settings)
     sandbox = { profile: p, showMines: data.has('mines'), seed: settings.seed }
     r = p.run
+    playMusic()
     dialog.close()
     render(true)
   }
@@ -717,6 +815,8 @@ render(true)
 if (!sandbox && r.phase === 'play') home()
 
 function updateSound() {
+  button('music').ariaPressed = String(p.music)
+  button('music').title = p.music ? 'Mute music' : 'Play music'
   button('sound').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="none" d="M1 7h4l6-5v16l-6-5H1z"/><path d="${p.muted ? 'M14 7l5 6m0-6-5 6' : 'M14 6q4 4 0 8m2-11q7 7 0 14'}"/></svg>`
-  button('sound').ariaLabel = button('sound').title = p.muted ? 'Enable sound' : 'Mute sound'
+  button('sound').ariaLabel = button('sound').title = p.muted ? 'Enable sound effects' : 'Mute sound effects'
 }

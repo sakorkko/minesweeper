@@ -13,15 +13,25 @@ export const upgrades = {
 export type Upgrade = keyof typeof upgrades
 export const upgradeKeys = Object.keys(upgrades) as Upgrade[]
 
+export const instruments = [
+  { floor: 20, name: 'Darkness', gear: 'Lantern', prices: [12,18,25], symbol: '?', hint: 'Hidden number' },
+  { floor: 40, name: 'Static', gear: 'Decoder', prices: [20,30,50], symbol: '1–2', hint: 'Either number is possible' },
+  { floor: 60, name: 'Fractures', gear: 'Surveyor', prices: [30,45,75], symbol: '✛', hint: 'Counts only up, down, left and right' },
+]
+
+export function instrumentsAt(floor: number) {
+  if (floor <= 10) return []
+  if (floor > 60) return instruments
+  return instruments.filter(tool => floor > tool.floor - 20 && floor <= tool.floor)
+}
+
 export const gates = [
-  { floor: 20, name: 'Granite wall', gear: 'Steel pickaxe', cost: 55 },
-  { floor: 40, name: 'Underground lake', gear: 'Diving gear', cost: 100 },
-  { floor: 60, name: 'Frozen passage', gear: 'Thermal drill', cost: 150 },
-  { floor: 80, name: 'Magma river', gear: 'Heatproof boots', cost: 210 },
-  { floor: 100, name: 'Ancient gate', gear: 'Five guardian cores', cost: 0 },
-  { floor: 120, name: 'Crushing depths', gear: 'Pressure lock', cost: 290 },
-  { floor: 140, name: 'Core vault', gear: 'Lead-lined drill', cost: 360 },
-  { floor: 160, name: 'Bottomless pit', gear: 'Endless cable', cost: 450 },
+  ...instruments,
+  { floor: 80, name: 'Magma river', gear: 'Heatproof boots', prices: [210] },
+  { floor: 100, name: 'Ancient gate', gear: 'Five guardian cores', prices: [] },
+  { floor: 120, name: 'Crushing depths', gear: 'Pressure lock', prices: [290] },
+  { floor: 140, name: 'Core vault', gear: 'Lead-lined drill', prices: [360] },
+  { floor: 160, name: 'Bottomless pit', gear: 'Endless cable', prices: [450] },
 ]
 export const coreFloors = [60,70,80,90,100]
 
@@ -38,16 +48,17 @@ export const hazards = [
 export function progression(reached = 1) {
   return {
     levels: {} as Partial<Record<Upgrade, number>>,
-    gear: gates.filter(g => g.cost && reached > g.floor).map(g => g.floor),
+    gear: Object.fromEntries(gates.filter(g => g.prices.length && reached > g.floor)
+      .map(g => [g.floor, g.prices.length])) as Record<number,number>,
     cores: coreFloors.filter(f => reached > f),
     protection: {} as Partial<Record<number, number>>,
   }
 }
 export type Progress = ReturnType<typeof progression>
 export const capacity = (meta: Progress) => 30 + 10 * (meta.levels.tank ?? 0)
-export const payout = (p: Profile) => Math.floor(p.run.haul * (1 + (p.meta.levels.yield ?? 0) / 4))
+export const payout = (p: Profile) => Math.floor(p.run.haul * (p.run.fast ? 3 : 1) * (1 + (p.meta.levels.yield ?? 0) / 4))
 export const blocked = (meta: Progress, destination: number) => gates.find(g =>
-  destination > g.floor && (g.cost ? !meta.gear.includes(g.floor) : meta.cores.length < coreFloors.length))
+  destination > g.floor && (g.prices.length ? !meta.gear[g.floor] : meta.cores.length < coreFloors.length))
 
 export function buyUpgrade(p: Profile, key: Upgrade) {
   const level = p.meta.levels[key] ?? 0
@@ -68,9 +79,11 @@ export function buyUpgrade(p: Profile, key: Upgrade) {
 
 export function buyGear(p: Profile, floor: number) {
   const gate = gates.find(g => g.floor === floor)
-  if (!gate?.cost || p.meta.gear.includes(floor) || p.bank < gate.cost) return false
-  p.bank -= gate.cost
-  p.meta.gear.push(floor)
+  const level = p.meta.gear[floor] ?? 0
+  const cost = gate?.prices[level]
+  if (!cost || p.bank < cost) return false
+  p.bank -= cost
+  p.meta.gear[floor] = level + 1
   return true
 }
 
@@ -93,8 +106,10 @@ export function hazardAt(meta: Progress, floor: number) {
   return { ...h, extraAirEvery: 0, hit: (floor - h.from + 1) % interval === 0 }
 }
 
+export const isBoss = (floor: number) => floor % 5 === 0
+
 export function attack(p: Profile, floor = p.run.floor) {
-  if (floor < 30 || floor % 10 !== 0) return 0
+  if (floor < 30 || !isBoss(floor)) return 0
   const strength = Math.min(8, 1 + Math.floor(floor / 20))
   return Math.max(0, strength - (p.meta.levels.armour ?? 0))
 }

@@ -38,14 +38,14 @@ export function cleared(board: Board) {
 }
 
 // Deduce from visible clues only. Every accepted opening has a path without powers.
-export function solvable({ width, cells, cover }: Board) {
+export function solvable({ width, cells, cover }: Board, obscured?: Record<number,number>) {
   const view = [...cover]
   const board = { width, cells, cover: view }
   let changed
   do {
     changed = false
     for (let i = 0; i < cells.length; i++) {
-      if (view[i] !== 'open' || cells[i] <= 0) continue
+      if (view[i] !== 'open' || cells[i] <= 0 || obscured?.[i]) continue
       const nearby = around(board, i)
       const left = cells[i] - nearby.filter(j => view[j] === 'flag').length
       const unknown = nearby.filter(j => view[j] === 'closed')

@@ -86,6 +86,8 @@ nav button, .close {
   box-shadow: inset 0 2px #5b5479, inset 0 -3px #19162f, 0 2px #0e0b21;
 }
 nav svg { width: 21px; stroke: currentColor; stroke-width: 2.2; fill: none }
+#music[aria-pressed=true] { color: #8df1ec }
+#music[aria-pressed=true] .slash, .hold-hint { display: none }
 #menu svg { width: 18px }
 #vault { padding-inline: 14px; margin-right: 7px; font-size: 27px; min-width: 84px }
 .gems { display: inline-flex; gap: .3em; vertical-align: middle; line-height: 1; color: #85faff; font-family: var(--pixel) }
@@ -381,9 +383,8 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
   .hearts img[src*="shield"] { width: 12px }
 }
 @media (pointer:coarse) {
-  .controls { display: none }
-  .chord-hint { font-size: 0 }
-  .chord-hint:after { content: 'Tap a number with matching flags to chord'; font-size: 18px }
+  .controls, .chord-hint { display: none }
+  .hold-hint { display: inline }
 }
 @media(prefers-reduced-motion:reduce) {
   * { animation: none !important; transition: none !important }
@@ -495,6 +496,7 @@ dialog:has(.shaft) { width: min(515px, 95vw); padding: 22px 24px }
 #board.overview button.rock { box-shadow: inset 0 2px #959ac4, inset 0 -2px #434870 }
 @media (max-width: 370px) {
   .logo img { display: none }
+  .logo { font-size: 24px }
   nav { gap: 3px }
   nav button { min-width: 32px }
   #vault { padding-inline: 5px; min-width: 44px }
@@ -587,6 +589,36 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 #goal { background:#191830; padding:12px; font-size:22px; color:var(--gold); width:100%; box-shadow:none }
 #goal > span:first-child { color:#c7bee0; margin-right:auto }
 #air { font-size:22px; height:40px; margin:-5px 0 8px; gap:12px }
+#route {
+  margin: 11px auto 0;
+  background: #191830;
+  color: #d3caeb;
+  font-size: clamp(17px,4vw,21px);
+  width: 100%;
+  padding: 6px 3px 9px;
+}
+#route[aria-pressed=true] { color: #87e9df }
+#readings:not(:empty) {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  margin:0 0 11px;
+  font-size:clamp(17px,4.6vw,22px);
+  color:#d5cdec;
+}
+#readings span { margin-right:auto }
+#readings button { padding:3px 7px 6px }
+#board .partial { background:#463459; box-shadow:inset 0 0 0 1px currentColor }
+#board .tool40, #board .tool60 { font-size:calc(var(--tile) * .58) }
+.tool20, .risk { color:var(--gold) }
+.tool40 { color:#ffa1d9 }
+.tool60 { color:#84f7eb }
+.frame:has(#readings:not(:empty)) #board { max-height:max(180px, 100svh - 386px) }
+@media (max-width: 740px), (max-height: 690px) {
+  .frame:has(#readings:not(:empty)) #board { max-height:max(180px,100svh - 350px) }
+  #readings button { padding-inline:4px }
+  .frame:has(#readings:not(:empty)) #board.overview { max-height:none }
+}
 #air progress { appearance:none; border:none; height:10px; background:#131427; flex:1; min-width:0; border-radius:3px; overflow:hidden }
 #air progress::-webkit-progress-bar { background:#131427 }
 #air progress::-webkit-progress-value { background:var(--bar,#47d8e6) }
@@ -616,7 +648,7 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
   .camp-stats span { gap:4px }
   .camp-stats img { width:16px }
   #base #start { font-size:27px }
-  #air { font-size:19px; height:35px; margin-bottom:9px }
+  #air { gap:6px; font-size:19px; height:35px; margin-bottom:9px }
   dialog:has(.stock-list) { padding:18px 10px }
   .tabs button { font-size:19px }
   .stock { padding:8px; gap:8px }
