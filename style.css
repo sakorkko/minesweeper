@@ -602,7 +602,6 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 }
 #readings span { margin-right:auto }
 #readings button { padding:3px 7px 6px }
-#board .partial { background:#463459; box-shadow:inset 0 0 0 1px currentColor }
 #board .tool15, #board .tool20 { font-size:calc(var(--tile) * .58) }
 .tool10, .risk { color:var(--gold) }
 .tool15 { color:#ffa1d9 }
