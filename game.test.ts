@@ -179,6 +179,17 @@ test('save codes that would break or cheat the game are rejected', () => {
   }
 })
 
+test('a save from before shaped clues keeps its board, reads fractures exactly and is repaid for spare Surveyor ranks', () => {
+  const p = sandbox(25)
+  const { shapes, ...run } = p.run
+  const i = run.cells.findIndex((n,i) => n > 0 && !run.partial[i])
+  const old: Profile = JSON.parse(JSON.stringify({ ...p, run: { ...run, partial: { ...run.partial, [i]: 20 } } }))
+  old.meta.gear[20] = 3
+  const saved = readSaveCode(saveCode(old))
+  assert.deepEqual(saved.run,{ ...p.run, shapes: {} })
+  assert.deepEqual([saved.meta.gear[20],saved.bank],[1,p.bank + 195])
+})
+
 // Use only information on open tiles, spending charges before reading a partial clue.
 function solveVisible(p: Profile) {
   const r = p.run
@@ -257,10 +268,6 @@ test('partial clues do not chord or consume oxygen and restoration survives a re
     assert.equal(clue.tool,floor)
     if (k === 0) assert.equal(clue.text,'?')
     if (k === 1) assert.ok(clue.text.split('–').map(Number).includes(r.cells[i]))
-    if (k === 2) {
-      const cardinal = around(r,i).filter(j => i%r.width === j%r.width || Math.floor(i/r.width) === Math.floor(j/r.width))
-      assert.equal(clue.text,'✛'+cardinal.filter(j => r.cells[j] === mine).length)
-    }
     assert.equal(restoreClue(p,i),false)
     const before = structuredClone(r)
     dig(p,i)
@@ -479,6 +486,7 @@ function chord(p: Profile, count: number, wrong = false) {
   const closed = [1,3,6,7].slice(0,count)
   r.width = 3
   r.partial = {}
+  r.shapes = {}
   r.cells = [mine,1,0, 1,1,0, 1,1,1, 1,mine,1, 1,1,1]
   r.cover = r.cells.map((_,i) => i > 8 || closed.includes(i) ? 'closed' : 'open')
   r.cover[0] = wrong ? 'closed' : 'flag'

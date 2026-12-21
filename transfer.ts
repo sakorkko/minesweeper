@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { cards, tools, type Profile, type Card, type Tool } from './game.ts'
+import { cards, restore, tools, type Profile, type Card, type Tool } from './game.ts'
 import { cleared } from './board.ts'
 import { coreFloors, gates, instruments, strikeInterval, upgradeKeys, upgrades } from './progression.ts'
 
@@ -26,6 +26,7 @@ const profile = v.object({
     width: v.pipe(positive, v.maxValue(16)),
     cells: v.pipe(v.array(v.picklist([-1,0,1,2,3,4,5,6,7,8])), v.minLength(1), v.maxLength(224)),
     cover: v.array(v.picklist(['closed','flag','mark','open'])),
+    shapes: v.record(v.string(), v.picklist(['plus','cross'])),
     partial: v.record(v.string(), v.picklist(instruments.map(t => t.floor))), spent: ranks,
     tool, hp: count, max: positive, air: count, actions: count, haul: count, banked: count,
     picks: count, revives: count, rerolls: count, scans: count, survived: count, hits: count,
@@ -42,7 +43,7 @@ export function saveCode(p: Profile) {
 
 export function readSaveCode(code: string): Profile {
   if (!code.startsWith('MB2-') || code.length > 20000) throw Error('Invalid save code')
-  const p = v.parse(profile, JSON.parse(atob(code.slice(4))))
+  const p = v.parse(profile, restore(JSON.parse(atob(code.slice(4)))))
   const { cells, cover, width, phase, hp, max, floor, strikeIn } = p.run
   const interval = strikeInterval(floor)
   if (cells.length !== cover.length || cells.length % width || hp > max ||

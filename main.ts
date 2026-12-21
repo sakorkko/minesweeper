@@ -1,8 +1,8 @@
 import { attack, bigChord, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, instruments, instrumentsAt, isBoss, oxygenCost, payout, progression, depthOf, strikeDelay, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
-import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
-import { layout, mine } from './board.ts'
+import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
+import { around, layout, mine } from './board.ts'
 import { createAudio, type Effect } from './audio.ts'
 import { readSaveCode, saveCode } from './transfer.ts'
 
@@ -22,7 +22,7 @@ function load(): Profile {
     const save = localStorage.getItem(key)
     if (save) {
       const profile: Profile = JSON.parse(save)
-      if (profile.meta && profile.audio && profile.run.cells) return profile
+      if (profile.meta && profile.audio && profile.run.cells) return restore(profile)
     }
   } catch {
     // A corrupt save starts over. Saving reports storage that is unavailable.
@@ -38,6 +38,7 @@ try {
   const saved = sessionStorage.getItem(sandboxKey)
   if (saved) {
     const stored: Sandbox = JSON.parse(saved)
+    restore(stored.profile)
     if (stored.profile.run.cells) sandbox = stored
   }
 } catch {
@@ -193,6 +194,8 @@ function sound(clip: Effect, rate = 1, volume = 1) {
   if (p.audio.effects && !document.hidden) void audio?.sound(clip, rate, volume)
 }
 
+const sees = { plus: 'sees two tiles up, down, left and right', cross: 'sees two tiles along each diagonal' }
+
 function tile(i: number) {
   const { width } = r
   const state = r.cover[i]
@@ -202,9 +205,10 @@ function tile(i: number) {
   const open = state === 'open'
   const exposed = n === mine && open
   const clue = reading(p,i)
-  const label = clue ? clue.label + (charges(p,clue.tool) ? ', tap to restore' : ', no charges') : open ? exposed ? 'Spent mine' : n || 'Empty' : { closed: 'Covered', mark: 'Marked mine', flag: 'Flag' }[state]
+  const shape = open ? r.shapes[i] : undefined
+  const label = clue ? clue.label + (charges(p,clue.tool) ? ', tap to restore' : ', no charges') : open ? exposed ? 'Spent mine' : shape ? `${n}, ${sees[shape]}` : n || 'Empty' : { closed: 'Covered', mark: 'Marked mine', flag: 'Flag' }[state]
   cell.ariaLabel = `Row ${Math.floor(i / width) + 1}, column ${i % width + 1}, ${label}`
-  cell.className = open ? exposed ? 'exploded' : 'open n' + n : 'rock ' + state
+  cell.className = open ? exposed ? 'exploded' : `open n${n} ${shape ?? ''}` : 'rock ' + state
   if (clue) {
     cell.className = 'open partial tool' + clue.tool
     cell.textContent = clue.text
@@ -343,7 +347,9 @@ function render(fresh = false) {
     ? r.cover.includes('flag') ? 'Mines flagged? Press their number to dig the rest'
     : `<span class="chord-hint">Click a number to chord</span><span class="hold-hint">Tap to ${flagging ? 'flag · Hold to dig' : 'dig · Hold to flag'}</span>`
     : r.paid ? 'Blast bounty collected' : `Survive a blast for ${gems(bounty(r))}`
+  const newShapes = layout(r.floor).shapes && !layout(r.floor - 5).shapes
   get('#hint').innerHTML = !storage ? 'Storage unavailable · progress is temporary' :
+    newShapes && !r.actions ? 'Marked numbers see further · Hold one to look' :
     warnings.length ? warnings.join(' · ') :
     `<span class="controls"><span class="mouse"></span> Dig <span class="mouse right"></span> Flag <b>·</b></span>${tip}`
   if (r.phase === 'idle') home()
@@ -407,7 +413,29 @@ function cellIndex(event: Event) {
 }
 board.onclick = event => {
   const i = cellIndex(event)
-  if (i !== undefined) act(i, flagging && r.cover[i] !== 'open')
+  if (looked) looked = false
+  else if (i !== undefined) act(i, flagging && r.cover[i] !== 'open')
+}
+
+// Holding a number lights up the tiles it counts. Letting go does not chord.
+let looked = false
+let lookTimer: number
+board.onpointerdown = event => {
+  clearTimeout(lookTimer)
+  looked = false
+  const cell = (event.target as Element).closest('button')
+  const i = Number(cell?.dataset.index)
+  if (!cell || event.button || r.cover[i] !== 'open' || r.cells[i] <= 0) return
+  lookTimer = window.setTimeout(() => {
+    looked = true
+    board.classList.add('looking')
+    for (const j of [i, ...around(r,i)]) board.children[j].classList.add('seen')
+  }, 250)
+}
+document.onpointerup = document.onpointercancel = () => {
+  clearTimeout(lookTimer)
+  board.classList.remove('looking')
+  for (const cell of board.querySelectorAll('.seen')) cell.classList.remove('seen')
 }
 let touching = false
 let pressTimer: number
@@ -605,9 +633,10 @@ function result() {
         <h3>Depth ${depthOf(destination)} · ${region(destination).name}</h3>
         ${stops.some(s => s.floor === destination) ? '' : '<p>The mine has no bottom from here. Go as deep as you dare.</p>'}
         ${hazard ? `<p><b>${hazard.name}</b> ${hazardEffect(hazard, p.meta.protection[hazard.from] ?? 0)}.</p>` : ''}
-        ${upcoming.length ? `<p><b>${upcoming.map(t => t.name).join(', ')}</b> ${upcoming.length === 1 ? `${upcoming[0].symbol} · ${upcoming[0].hint}. Tap to restore with the ${upcoming[0].gear}.` : 'All clue effects mix.'}</p>` : ''}
+        ${upcoming.length ? `<p><b>${upcoming.map(t => t.name).join(', ')}</b> ${upcoming.length === 1 ? `${upcoming[0].symbol} · ${upcoming[0].hint}. Tap to restore with the ${upcoming[0].gear}.` : 'Both clue effects mix.'}</p>` : ''}
         ${strike ? `<p><b>Guardian</b> Floor ${boss}. Strikes for ${hearts(strike.damage)} every ${strike.interval} digs.</p>` : ''}
         <p><b>Mines</b> Cost ${hearts(damage(destination))}, ${damage(boss)} on the boss floor.</p>
+        ${layout(destination).shapes && !layout(r.floor).shapes ? `<p><b>Long numbers</b> Marked at the sides, a number ${sees.plus}. Marked at the corners, it ${sees.cross}. Hold any number to see its area.</p>` : ''}
         ${layout(destination).pairs && !layout(r.floor).pairs ? '<p><b>Pairs</b> Boards now need two clues read together. See the field guide.</p>' : ''}
       </div>
       ${short.length ? `<p class="risk">You may have to guess some clues.<br>${short.map(t => `${t.gear} restores ${(p.meta.gear[t.floor] ?? 0) * 3} of ${needed} · ${gems(t.prices[p.meta.gear[t.floor] ?? 0])}`).join('<br>')}</p>` : ''}
@@ -850,6 +879,7 @@ button('vault').onclick = vault
 button('help').onclick = () => {
   const floors = Array.from({ length: stops.at(-1)!.floor }, (_, i) => i + 1)
   const pairs = floors.find(floor => layout(floor).pairs)!
+  const shaped = floors.find(floor => layout(floor).shapes)!
   const partial = floors.find(floor => instrumentsAt(floor).length)!
   const guardian = floors.find(floor => attack(p, floor))!
   panel('How to play', `
@@ -866,6 +896,9 @@ button('help').onclick = () => {
     <h3>Bank or risk it</h3><p>Each depth has five boards and ends with a boss. After the boss, bank your haul at ×3 and end the run, or go deeper. If you die or start over, you keep the haul at only ×1.</p>
     <h3>Mines hurt</h3><p>A blast costs 1 heart at first and more the deeper you go, plus 1 on boss floors. The first one you survive on a floor pays a small bounty. Clearing deeper floors pays far more.</p>
     <h3>Face the guardians</h3><p>From floor ${guardian}, bosses strike when their countdown runs out. Each dig or chord lowers it by 1. A chord that opens ${bigChord} or more tiles pushes it back by ${strikeDelay}. They hit harder and faster the deeper you go. The last dig counts too. Armour softens strikes but never stops them.</p>
+    <h3>Read long numbers</h3><p>From floor ${shaped}, some numbers see eight tiles in a longer shape. Hold any number to light up what it sees.</p>
+    <div class="legend"><span class="sample"><span class="n2 plus">2</span></span><p>Marked at the sides, it ${sees.plus}.</p></div>
+    <div class="legend"><span class="sample"><span class="n1 cross">1</span></span><p>Marked at the corners, it ${sees.cross}.</p></div>
     <h3>Read partial clues</h3><p>From floor ${partial}, some numbers are damaged.</p>
     <p>${instruments.map(t => `${t.symbol} ${t.name} · ${t.hint}`).join('<br>')}</p>
     <p>Tap one to restore it with the right instrument. Charges refill on every board. Buy instruments under Upgrades.</p>

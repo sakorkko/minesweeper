@@ -82,7 +82,7 @@ function obscure(board: Board, floor: number, seed: number) {
   let mask: Record<number,number> = {}
   if (!tools.length) return mask
   const rng = { seed }
-  const numbers = board.cells.flatMap((n,i) => n > 0 ? [i] : [])
+  const numbers = board.cells.flatMap((n,i) => n > 0 && !board.shapes[i] ? [i] : [])
   const opening = numbers.filter(i => board.cover[i] === 'open')
   const count = hiddenClues(floor)
   // Show the rule immediately and favour clues that matter for deduction.
@@ -115,13 +115,8 @@ export function reading(p: Profile, i: number) {
   const tool = r.partial[i]
   if (!tool || r.cover[i] !== 'open' || p.meta.gear[tool] === 3) return
   if (tool === 10) return { tool, text: '?', label: 'Hidden number' }
-  if (tool === 15) {
-    const high = Math.ceil(r.cells[i] / 2) * 2
-    return { tool, text: `${high-1}–${high}`, label: `${high-1} or ${high} mines` }
-  }
-  const count = around(r,i).filter(j => r.cells[j] === mine &&
-    (Math.abs(j-i) === r.width || Math.abs(j-i) === 1)).length
-  return { tool, text: '✛' + count, label: `${count} mines up, down, left or right` }
+  const high = Math.ceil(r.cells[i] / 2) * 2
+  return { tool, text: `${high-1}–${high}`, label: `${high-1} or ${high} mines` }
 }
 
 export function restoreClue(p: Profile, i: number) {
@@ -149,6 +144,17 @@ function newRun(meta: Progress, tool: Tool, seed: number, start = 1, picks = 0, 
     run.offers = draft(run)
   } else prepare(run, meta)
   return run
+}
+
+// Saves from before shaped clues: fractured clues turn exact, and the Surveyor becomes the rope with its extra ranks repaid.
+export function restore(p: Profile) {
+  const { run, meta } = p
+  if (run.shapes) return p
+  run.shapes = {}
+  for (const [i, tool] of Object.entries(run.partial)) if (tool === 20) delete run.partial[Number(i)]
+  p.bank += [0, 0, 75, 195][meta.gear[20] ?? 0]
+  if (meta.gear[20]) meta.gear[20] = 1
+  return p
 }
 
 export function newProfile(seed: number): Profile {

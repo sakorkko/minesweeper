@@ -217,6 +217,22 @@ h1 i:last-child { transform: rotate(180deg) }
 #board.flagging .rock:hover { background-color: #966587 }
 #board button img { width: 63%; z-index: 1 }
 #board .n0, #board .exploded { cursor: default }
+/* Marks on the edges or corners point where a shaped number looks. */
+:is(#board,.sample) :is(.plus,.cross)::before {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  opacity: .8;
+  background: linear-gradient(currentColor 0 0) var(--a), linear-gradient(currentColor 0 0) var(--b),
+    linear-gradient(currentColor 0 0) var(--c), linear-gradient(currentColor 0 0) var(--d);
+  background-repeat: no-repeat;
+}
+:is(#board,.sample) .plus { --a: 50% 0 / 9% 17%; --b: 50% 100% / 9% 17%; --c: 0 50% / 17% 9%; --d: 100% 50% / 17% 9% }
+:is(#board,.sample) .cross { --a: 0 0 / 14% 14%; --b: 100% 0 / 14% 14%; --c: 0 100% / 14% 14%; --d: 100% 100% / 14% 14% }
+#board.looking button:not(.seen) { filter: brightness(.5) }
+#board .seen { filter: brightness(1.3) }
+.legend { display: flex; align-items: center; gap: 12px; margin-top: 8px }
+.legend .sample { grid-template-columns: var(--tile); margin: 0; flex: none }
 #board .n1, .sample .n1 { color: #69c5ff }
 #board .n2, .sample .n2 { color: #6aeeac }
 #board .n3 { color: #ff7976 }
@@ -602,10 +618,9 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 }
 #readings span { margin-right:auto }
 #readings button { padding:3px 7px 6px }
-#board .tool15, #board .tool20 { font-size:calc(var(--tile) * .58) }
+#board .tool15 { font-size:calc(var(--tile) * .58) }
 .tool10, .risk { color:var(--gold) }
 .tool15 { color:#ffa1d9 }
-.tool20 { color:#84f7eb }
 @media (max-width: 740px), (max-height: 690px) {
   #readings button { padding: 2px 5px 5px }
   #readings { min-height: 34px }

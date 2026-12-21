@@ -20,7 +20,6 @@ export const upgradeKeys = Object.keys(upgrades) as Upgrade[]
 export const instruments = [
   { floor: 10, name: 'Darkness', gear: 'Lantern', prices: [20,30,45], symbol: '?', hint: 'Hidden number' },
   { floor: 15, name: 'Static', gear: 'Decoder', prices: [30,50,80], symbol: '1–2', hint: 'Either number is possible' },
-  { floor: 20, name: 'Fractures', gear: 'Surveyor', prices: [45,75,120], symbol: '✛', hint: 'Counts only up, down, left and right' },
 ]
 
 export const instrumentsAt = (floor: number) =>
@@ -28,6 +27,7 @@ export const instrumentsAt = (floor: number) =>
 
 export const gates = [
   ...instruments,
+  { floor: 20, name: 'Cracked floor', gear: 'Climbing rope', prices: [100] },
   { floor: 30, name: 'Magma river', gear: 'Heatproof boots', prices: [200] },
   { floor: 40, name: 'Ancient gate', gear: 'Five guardian cores', prices: [] },
   { floor: 45, name: 'Crushing depths', gear: 'Pressure lock', prices: [400] },
