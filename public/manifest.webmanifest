@@ -1,0 +1,15 @@
+{
+  "name": "Minebound",
+  "short_name": "Minebound",
+  "description": "A Minesweeper roguelite. Dig deeper, collect crystals and upgrade your gear.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#110f25",
+  "background_color": "#110f25",
+  "icons": [
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

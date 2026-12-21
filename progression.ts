@@ -55,8 +55,9 @@ export function progression(reached = 1) {
   }
 }
 export type Progress = ReturnType<typeof progression>
-export const capacity = (meta: Progress) => 30 + 10 * (meta.levels.tank ?? 0)
-export const payout = (p: Profile) => Math.floor(p.run.haul * (p.run.fast ? 3 : 1) * (1 + (p.meta.levels.yield ?? 0) / 4))
+export const startingOxygen = 30
+export const capacity = (meta: Progress) => startingOxygen + 10 * (meta.levels.tank ?? 0)
+export const payout = (p: Profile) => Math.floor(p.run.haul * 3 * (1 + (p.meta.levels.yield ?? 0) / 4))
 export const blocked = (meta: Progress, destination: number) => gates.find(g =>
   destination > g.floor && (g.prices.length ? !meta.gear[g.floor] : meta.cores.length < coreFloors.length))
 
@@ -109,9 +110,10 @@ export function hazardAt(meta: Progress, floor: number) {
 export const isBoss = (floor: number) => floor % 5 === 0
 
 export function attack(p: Profile, floor = p.run.floor) {
-  if (floor < 30 || !isBoss(floor)) return 0
+  if (floor < 30 || !isBoss(floor)) return
   const strength = Math.min(8, 1 + Math.floor(floor / 20))
-  return Math.max(0, strength - (p.meta.levels.armour ?? 0))
+  const damage = strength - (p.meta.levels.armour ?? 0)
+  if (damage > 0) return { damage, interval: floor > 100 ? 8 : floor > 60 ? 10 : 12 }
 }
 
 export function oxygenCost(p: Profile) {

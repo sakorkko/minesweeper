@@ -1,3 +1,5 @@
+import { startingOxygen } from './progression.ts'
+
 export const mine = -1
 export type Cover = 'closed' | 'open' | 'flag' | 'mark'
 export type Board = { width: number, cells: number[], cover: Cover[] }
@@ -38,7 +40,7 @@ export function cleared(board: Board) {
 }
 
 // Deduce from visible clues only. Every accepted opening has a path without powers.
-export function solvable({ width, cells, cover }: Board, obscured?: Record<number,number>) {
+export function solvable({ width, cells, cover }: Board, obscured?: Record<number,number>, oxygen = Infinity) {
   const view = [...cover]
   const board = { width, cells, cover: view }
   let changed
@@ -50,6 +52,8 @@ export function solvable({ width, cells, cover }: Board, obscured?: Record<numbe
       const left = cells[i] - nearby.filter(j => view[j] === 'flag').length
       const unknown = nearby.filter(j => view[j] === 'closed')
       if (!unknown.length || (left !== 0 && left !== unknown.length)) continue
+      // A productive chord costs one oxygen, regardless of its cascade.
+      if (left === 0 && --oxygen < 0) return false
       changed = true
       for (const j of unknown) {
         if (left) view[j] = 'flag'
@@ -60,23 +64,20 @@ export function solvable({ width, cells, cover }: Board, obscured?: Record<numbe
   return cleared(board)
 }
 
-// Columns, rows, mines and a verified fallback seed if random openings run out.
-const layouts = [
-  [9,7,9,2370102688], [9,7,10,1496556984], [9,7,11,3544009607],
-  [9,8,12,812], [9,8,13,812], [9,8,14,812],
-  [9,9,15,4136495455], [9,9,16,2317057454], [9,9,17,1354031644], [9,10,18,768565188],
-  [10,10,19,224395925], [11,10,21,1611197983], [12,11,25,991464815], [12,12,28,563241405],
-  [13,12,30,76067969], [14,12,32,1212988831], [14,13,35,427292932], [15,13,37,1],
-  [16,13,40,823945565], [16,14,43,1604964819],
+// A verified fallback seed for each mine count, starting at 13 mines.
+const fallbackSeeds = [
+  3033245753, 201099932, 1289932891, 1602865380, 1667659771, 2456553461, 2031595257,
+  3671270265, 345045360, 2993314877, 975140036, 1811689502, 3572125664,
 ]
 
 export function layout(floor: number) {
-  const index = floor <= 10 ? floor - 1 : 10 + Math.floor((floor - 11) / 15)
-  return layouts[Math.min(index, layouts.length - 1)]
+  const count = floor <= 5 ? 12 + floor : Math.min(25, 18 + Math.floor((floor - 1) / 20))
+  return [10, 12, count, fallbackSeeds[count - 13]]
 }
 
 export function generate(state: Seed, floor: number): Board {
   const [width, rows, count, fallback] = layout(floor)
+  const openingDepth = floor <= 5
   const size = width * rows
   const indices = Array.from({ length: size }, (_, i) => i)
   for (let attempt = 0; attempt <= 256; attempt++) {
@@ -91,7 +92,8 @@ export function generate(state: Seed, floor: number): Board {
       for (const j of around(board, i)) if (board.cells[j] !== mine) board.cells[j]++
     }
     const opened = reveal(board, start)
-    if (opened >= 12 && opened <= size * 0.53 && solvable(board)) return board
+    if (opened >= (openingDepth ? 36 : 12) && opened <= size * 0.53 &&
+        solvable(board, undefined, openingDepth ? startingOxygen : Infinity)) return board
   }
   throw new Error('No playable opening')
 }

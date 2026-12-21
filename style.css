@@ -14,7 +14,7 @@ body {
   min-height: 100svh;
   display: grid;
   place-items: center;
-  --tile: clamp(32px, min((100vw - 54px) / var(--cols), (100svh - clamp(351px, calc(199px + 19vh), 393px)) / var(--rows)), 65px);
+  --tile: min((100vw - 54px) / var(--cols), clamp(30px, (100svh - clamp(390px, 250px + 19vh, 445px)) / var(--rows), 65px));
 }
 img, .scene { image-rendering: pixelated; user-select: none; pointer-events: none }
 .scene {
@@ -86,8 +86,10 @@ nav button, .close {
   box-shadow: inset 0 2px #5b5479, inset 0 -3px #19162f, 0 2px #0e0b21;
 }
 nav svg { width: 21px; stroke: currentColor; stroke-width: 2.2; fill: none }
-#music[aria-pressed=true] { color: #8df1ec }
-#music[aria-pressed=true] .slash, .hold-hint { display: none }
+button[hidden], .hold-hint,
+#fullscreen:not([aria-pressed=true]) path:nth-child(2), #fullscreen[aria-pressed=true] path:first-child,
+#sound:not(.silent) path:last-child, #sound.silent path:nth-child(2) { display: none }
+#fullscreen[aria-pressed=true], #sound:not(.silent) { color: #8df1ec }
 #menu svg { width: 18px }
 #vault { padding-inline: 14px; margin-right: 7px; font-size: 27px; min-width: 84px }
 .gems { display: inline-flex; gap: .3em; vertical-align: middle; line-height: 1; color: #85faff; font-family: var(--pixel) }
@@ -164,16 +166,11 @@ h1 i:last-child { transform: rotate(180deg) }
 #board {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(var(--cols),var(--tile));
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   grid-auto-rows: var(--tile);
   background: #131227;
   box-shadow: 0 0 0 3px #100f21, 0 2px 0 4px #494564;
   border-radius: 4px;
-  overflow: auto;
-  max-height: max(220px, 100svh - 346px);
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #817ab1 #171529;
   touch-action: manipulation;
   -webkit-touch-callout: none;
 }
@@ -308,6 +305,7 @@ p { font: 670 16px/1.45 'Nunito Variable',sans-serif; color: #d3cee8; margin: 10
 p .gems { font-size: 24px }
 .guide, article, .tool { text-align: left }
 .guide h3 { margin-top: 16px; color: var(--gold) }
+.guide a { color: #a9e3ff }
 .guide p, article p, .tool p, .draft p { margin: 4px 0 0 }
 .guide p:last-child { color: #a9e3ff; margin-top: 15px }
 .eyebrow { color: var(--gold); justify-content: center; gap: 5px; margin-bottom: 7px }
@@ -344,24 +342,23 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
   .scene img { display: block; width: 15%; left: 18%; bottom: 10.3% }
 }
 @media (max-width: 740px), (max-height: 690px) {
-  body { --tile: clamp(30px,min((100vw - 46px)/var(--cols), (100svh - 315px) / var(--rows)), 60px) }
+  body { --tile: min((100vw - 42px) / var(--cols), clamp(34px, (100svh - 344px) / var(--rows), 60px)) }
   header { padding: 12px 16px }
   nav { gap: 5px }
   nav button { min-width: 36px; height: 37px; font-size: 26px }
   #vault { padding-inline: 8px; min-width: 54px; margin-right: 1px; font-size: 23px }
   .logo { font-size: 32px }
-  main { padding: 70px 0 42px; width: min(calc(100vw - 20px), calc(var(--cols) * var(--tile) + 22px)) }
+  main { padding: 62px 0 44px; width: min(calc(100vw - 20px), calc(var(--cols) * var(--tile) + 22px)) }
   .frame { padding: 0 11px 12px }
   h1 { margin-bottom: 11px; font-size: 35px }
   .tools { gap: 5px; margin-top: 11px; font-size: 24px }
   .tools button { gap: 4px; height: 45px }
-  #board { max-height: max(215px,100svh - 317px) }
   .status { height: 46px; font-size: 26px; padding: 0 2px }
   .hearts { gap: 2px }
   .hearts img { width: min(4.9vw,22px) }
   .hearts img[src*="shield"] { width: 14px }
   .mines { gap: 4px }
-  .foot { bottom: 0; background: #100e26ce; border-radius: 6px }
+  .foot { bottom: 3px; background: #100e26ce; border-radius: 6px }
   #hint { font-size: 17px; gap: 5px }
   #message { bottom: 38px; font-size: 18px }
   .draft { grid-template-columns: 1fr; gap: 12px; margin: 12px 0 }
@@ -485,22 +482,12 @@ dialog:has(.shaft) { width: min(515px, 95vw); padding: 22px 24px }
   .camp-bar { padding-inline: 10px; font-size: 20px }
   #camp-back { font-size: 22px }
 }
-#zoom[hidden] { display: none }
-#zoom { font-size: 18px; padding: 3px 8px 6px; white-space: nowrap }
-.foot:has(#zoom:not([hidden])) .controls { display: none }
-#board.overview {
-  --tile: min((100vw - 54px) / var(--cols), max(180px, 100svh - 360px) / var(--rows));
-  margin: auto;
-  width: calc(var(--tile) * var(--cols));
-}
-#board.overview button.rock { box-shadow: inset 0 2px #959ac4, inset 0 -2px #434870 }
 @media (max-width: 370px) {
-  .logo img { display: none }
   .logo { font-size: 24px }
   nav { gap: 3px }
   nav button { min-width: 32px }
   #vault { padding-inline: 5px; min-width: 44px }
-  .foot:has(#zoom:not([hidden])) #hint { font-size: 15px }
+  #hint { font-size: 15px }
 }
 
 #dev-mode { display: none }
@@ -589,20 +576,12 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 #goal { background:#191830; padding:12px; font-size:22px; color:var(--gold); width:100%; box-shadow:none }
 #goal > span:first-child { color:#c7bee0; margin-right:auto }
 #air { font-size:22px; height:40px; margin:-5px 0 8px; gap:12px }
-#route {
-  margin: 11px auto 0;
-  background: #191830;
-  color: #d3caeb;
-  font-size: clamp(17px,4vw,21px);
-  width: 100%;
-  padding: 6px 3px 9px;
-}
-#route[aria-pressed=true] { color: #87e9df }
+.depth-info { margin-top: 12px; color: #87e9df; font-size: clamp(17px,4vw,21px) }
 #readings:not(:empty) {
   display:flex;
   align-items:center;
   gap:5px;
-  margin:0 0 11px;
+  margin:0 0 9px;
   font-size:clamp(17px,4.6vw,22px);
   color:#d5cdec;
 }
@@ -613,11 +592,9 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 .tool20, .risk { color:var(--gold) }
 .tool40 { color:#ffa1d9 }
 .tool60 { color:#84f7eb }
-.frame:has(#readings:not(:empty)) #board { max-height:max(180px, 100svh - 386px) }
 @media (max-width: 740px), (max-height: 690px) {
-  .frame:has(#readings:not(:empty)) #board { max-height:max(180px,100svh - 350px) }
-  #readings button { padding-inline:4px }
-  .frame:has(#readings:not(:empty)) #board.overview { max-height:none }
+  #readings button { padding: 2px 5px 5px }
+  #readings { min-height: 34px }
 }
 #air progress { appearance:none; border:none; height:10px; background:#131427; flex:1; min-width:0; border-radius:3px; overflow:hidden }
 #air progress::-webkit-progress-bar { background:#131427 }
@@ -628,6 +605,31 @@ body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
 dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
 .tabs button { flex:1; font-size:23px; padding:6px 0 9px }
 .tabs [aria-pressed=true] { color:#8effef; background:#254254; box-shadow:inset 0 2px #527988 }
+.tracks { display: grid; grid-template-columns: 1fr 1fr }
+.player {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  background: #17152d;
+  padding: 12px 15px;
+  margin: 12px 0 20px;
+  border-radius: 8px;
+}
+.player small { color: var(--gold) }
+#skip { width: 44px; height: 44px; padding-bottom: 3px }
+#skip svg { width: 21px }
+.mixer { display: grid; grid-template-columns: 1fr auto; text-align: left }
+.mixer output { color: var(--gold) }
+.mixer input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 36px;
+  accent-color: var(--gold);
+  margin: 0;
+  cursor: pointer;
+}
+#background { margin-bottom: 14px }
 .stock-list { max-height:clamp(170px,90svh - 310px,460px); overflow:auto; scrollbar-width:thin; scrollbar-color:#817ab1 #171529 }
 .stock { text-align:left; background:#18172f; border-radius:7px; padding:11px; gap:12px; margin-top:5px }
 .stock div { flex:1 }
@@ -640,6 +642,7 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
 .meta-test summary { cursor:pointer; font:23px var(--pixel); color:var(--gold) }
 .meta-test .parameters { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)) }
 @media (max-width: 500px) {
+  #base { padding: 62px 0 8px }
   #base .frame { padding:10px }
   .camp-grid { gap:6px }
   .camp-grid button { font-size:21px; gap:4px }
@@ -648,7 +651,7 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
   .camp-stats span { gap:4px }
   .camp-stats img { width:16px }
   #base #start { font-size:27px }
-  #air { gap:6px; font-size:19px; height:35px; margin-bottom:9px }
+  #air { gap:6px; font-size:19px; height:35px; margin-bottom:5px }
   dialog:has(.stock-list) { padding:18px 10px }
   .tabs button { font-size:19px }
   .stock { padding:8px; gap:8px }
@@ -657,9 +660,34 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
   .stock p { font-size:13px }
   .stock img:not(.gems img) { width:20px }
 }
-#base #dev-link { background:#15132cdd; padding:5px 12px; color:#e4dcff }
 @media (max-width: 430px) {
   #hint { line-height: 1 }
+  .logo img { display: none }
   .eyebrow { flex-wrap:wrap }
   .stock-list { max-height: max(175px, 90svh - 300px) }
+}
+.app-icon { width: 68px; border-radius: 15px }
+.install-steps { text-align: left; padding-left: 1.6em; font: 650 16px/1.4 'Nunito Variable',sans-serif }
+.install-steps li { margin-bottom: 10px }
+.install-steps li::marker, .install-steps b { color: var(--gold) }
+.camp-links { margin: 14px auto 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px }
+#base .camp-links button {
+  margin: 0;
+  background: #15132cdd;
+  color: #e4dcff;
+  padding: 8px 12px;
+  font-size: 21px;
+}
+#base .camp-links #install { color: var(--gold) }
+#save-code {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  padding: 12px;
+  border: 2px solid #625a87;
+  border-radius: 6px;
+  background: #15132c;
+  color: var(--cream);
+  font-size: 16px;
+  resize: vertical;
 }

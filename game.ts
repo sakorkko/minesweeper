@@ -3,7 +3,7 @@ import { around, cleared, generate, mine, random, reveal, solvable, type Board }
 
 export const tools = {
   scanner: { name: 'Echo Lens', cost: 0, text: 'Scan one safe tile each floor.', icon: 'scan' },
-  helmet: { name: 'Iron Helm', cost: 15, text: 'Block one blast every five floors. Refreshes on floors 6, 11, 16 and so on.', icon: 'shield' },
+  helmet: { name: 'Iron Helm', cost: 15, text: 'Block one blast every five floors. Refreshes at each new depth.', icon: 'shield' },
   compass: { name: 'Lodestone', cost: 30, text: 'Mark one hidden mine at the start of each floor.', icon: 'mark' },
 }
 export type Tool = keyof typeof tools
@@ -29,20 +29,24 @@ const stackable: Card[] = ['pay', 'sparks', 'combo', 'echo', 'triple', 'lens', '
 export const maxRank = (card: Card) => stackable.includes(card) ? 3 : 1
 export const rank = (r: Run, card: Card) => r.owned.filter(c => c === card).length
 
-export const stops = Array.from({ length: 15 }, (_, i) => ({
-  floor: 11 + i * 10, cost: 15 * (i + 1), picks: Math.min(10, (i + 1) * 2),
-}))
-const testDepths = [5,20,40,60,70,80,90,100,120,140,160]
+const depthEnds = [5,20,40,60,70,80,90,100,120,140,160]
 
-export function testDepth(floor: number) {
-  const end = testDepths.find(last => last >= floor)
-  return end === undefined
-    ? { number: testDepths.length + Math.ceil((floor - 160) / 5), start: floor - (floor - 1) % 5 }
-    : { number: testDepths.indexOf(end) + 1, start: end - 4 }
+export function depthAt(floor: number) {
+  const index = depthEnds.findIndex(end => end >= floor)
+  if (index >= 0) return { number: index + 1, start: depthEnds[index] - 4, previous: depthEnds[index - 1] ?? 0 }
+  const start = floor - (floor - 1) % 5
+  return { number: depthEnds.length + Math.ceil((floor - 160) / 5), start, previous: start - 1 }
 }
 
+// Keep the original stop IDs so existing repairs and starting picks carry over.
+export const stops = Array.from({ length: 15 }, (_, i) => {
+  const floor = 11 + i * 10
+  const { start, previous } = depthAt(floor)
+  return { floor, landing: start, guardian: previous, cost: 15 * (i + 1), picks: Math.min(10, (i + 1) * 2) }
+})
+
 export function nextFloor(r: Run) {
-  return r.fast && isBoss(r.floor) ? testDepth(r.floor + 1).start : r.floor + 1
+  return isBoss(r.floor) ? depthAt(r.floor + 1).start : r.floor + 1
 }
 
 export function region(floor: number) {
@@ -59,13 +63,14 @@ export function region(floor: number) {
 type Phase = 'idle' | 'second' | 'lift' | 'checkpoint' | 'play' | 'draft' | 'camp' | 'next' | 'won' | 'lost'
 export type Run = ReturnType<typeof newRun>
 export type Profile = {
-  meta: Progress, fast: boolean,
+  meta: Progress,
   repaired: number[], deepest: number, cleared: number,
-  bank: number, best: number, unlocked: Tool[], tool: Tool, muted: boolean, music: boolean, run: Run
+  bank: number, best: number, unlocked: Tool[], tool: Tool, run: Run
+  audio: { background: number, effects: number, mode: 'arcade' | 'lantern2' | 'shuffle' | 'ambience' }
 }
 
 // Preserve old boards and credit gates already passed before equipment existed.
-export function restore(p: Profile) {
+export function restore(p: Profile & { muted?: boolean, music?: boolean }) {
   const r = p.run
   r.width ??= 9
   r.start ??= 1
@@ -76,14 +81,20 @@ export function restore(p: Profile) {
   p.cleared ??= Math.max(won ? 10 : 0, r.floor - Number(['play','lost'].includes(r.phase)))
   const reached = Math.max(p.deepest, p.cleared + 1, ...p.repaired)
   p.meta ??= progression(reached)
-  p.music ??= !p.muted
+  p.audio ??= { background: (p.music ?? !p.muted) ? 55 : 0, effects: p.muted ? 0 : 80, mode: 'arcade' }
+  const mix = p.audio
+  mix.mode ??= 'ambience' in mix && mix.ambience ? 'ambience' : 'arcade'
+  if ('ambience' in mix) delete mix.ambience
+  delete p.music
+  delete p.muted
   if (Array.isArray(p.meta.gear)) {
     const owned = p.meta.gear
     p.meta.gear = progression(Math.max(p.deepest,p.cleared,...p.repaired)).gear
     for (const g of gates) if (owned.includes(g.floor)) p.meta.gear[g.floor] = g.prices.length
   }
-  p.fast ??= true
-  r.fast ??= false
+  if ('fast' in p) delete p.fast
+  if ('fast' in r) delete r.fast
+  if (isBoss(r.floor) && r.phase === 'next') r.phase = 'checkpoint'
   r.partial ??= {}
   r.spent ??= {}
   r.air ??= capacity(p.meta)
@@ -99,7 +110,7 @@ export function restore(p: Profile) {
 
 export function repair(p: Profile, floor: number) {
   const stop = stops.find(s => s.floor === floor)
-  if (!stop || blocked(p.meta, floor) || p.cleared < floor - 1 || p.bank < stop.cost || p.repaired.includes(floor)) return false
+  if (!stop || blocked(p.meta, floor) || p.cleared < stop.guardian || p.bank < stop.cost || p.repaired.includes(floor)) return false
   p.bank -= stop.cost
   p.repaired.push(floor)
   return true
@@ -167,7 +178,7 @@ function newRun(meta: Progress, tool: Tool, seed: number, start = 1, picks = 0, 
   const board = generate(rng, start)
   const max = 3 + (meta.levels.health ?? 0) + owned.filter(card => card === 'life').length
   const run = {
-    ...floorState(start, meta, board, rng.seed), fast: false, start, picks, ...rng, tool, hp: max, max, haul: 0,
+    ...floorState(start, meta, board, rng.seed), start, picks, ...rng, tool, hp: max, max, haul: 0,
     banked: 0, revives: meta.levels.revives ?? 0, rerolls: meta.levels.rerolls ?? 0,
     scans: Number(tool === 'scanner'), regionShield: tool === 'helmet',
     floorShield: false, insured: owned.includes('insurance'), survived: 0, phase: 'play' as Phase,
@@ -183,9 +194,9 @@ function newRun(meta: Progress, tool: Tool, seed: number, start = 1, picks = 0, 
 export function newProfile(seed: number): Profile {
   const meta = progression()
   return {
-    meta, fast: true,
+    meta,
     bank: 0, best: 0, deepest: 1, cleared: 0, repaired: [],
-    unlocked: ['scanner'], tool: 'scanner', muted: false, music: true, run: newRun(meta, 'scanner', seed),
+    unlocked: ['scanner'], tool: 'scanner', audio: { background: 55, effects: 80, mode: 'arcade' }, run: newRun(meta, 'scanner', seed),
   }
 }
 
@@ -201,7 +212,7 @@ export function sandboxProfile(base: Profile, settings: SandboxSettings) {
   if (settings.air !== undefined) run.air = Math.min(capacity(meta), settings.air)
   if (health) run.hp = Math.min(health, run.max)
   const profile: Profile = {
-    ...base, meta, run, tool, bank, unlocked: Object.keys(tools) as Tool[],
+    ...base, audio: { ...base.audio }, meta, run, tool, bank, unlocked: Object.keys(tools) as Tool[],
     deepest: Math.max(floor, base.deepest),
     repaired: allStops ? stops.map(s => s.floor) : [...base.repaired],
   }
@@ -212,9 +223,8 @@ export function sandboxProfile(base: Profile, settings: SandboxSettings) {
 export function startRun(p: Profile, floor: number, seed: number) {
   const stop = stops.find(s => s.floor === floor)
   if (floor !== 1 && (!stop || blocked(p.meta, floor) || !p.repaired.includes(floor))) return false
-  if (p.fast) floor = testDepth(floor).start
+  floor = stop?.landing ?? 1
   p.run = newRun(p.meta, p.tool, seed, floor, (stop?.picks ?? 0) + (p.meta.levels.start ?? 0))
-  p.run.fast = p.fast
   p.deepest = Math.max(p.deepest, floor)
   return true
 }
@@ -293,12 +303,10 @@ function settle(p: Profile) {
   p.cleared = Math.max(p.cleared, r.floor)
   r.reward = 1 + (r.hurt ? 0 : rank(r, 'clean')) + (r.chords >= 2 ? rank(r, 'combo') : 0)
   r.haul += r.reward
-  const depth = r.floor % 10
-  if (depth === 0 || (r.fast && isBoss(r.floor))) r.phase = 'checkpoint'
+  if (isBoss(r.floor)) r.phase = 'checkpoint'
   else if (isBoss(r.floor + 1)) r.phase = 'camp'
   else {
-    const pick = r.floor < 10 ? [1,2,3,5,6,8].includes(r.floor) : depth === 3 || depth === 8
-    if (pick) r.offers = draft(r)
+    if (r.floor <= 3 || r.floor % 5 === 3) r.offers = draft(r)
     r.phase = r.offers.length ? 'draft' : 'next'
   }
 }
@@ -330,6 +338,11 @@ export function advance(p: Profile, choice: Card | 'rest' | 'stash' | 'next' | '
         prepare(r, p.meta)
         settle(p)
       }
+      return
+    }
+    // A saved long-route run may still have a draft after beating floor five.
+    if (isBoss(r.floor)) {
+      r.phase = 'checkpoint'
       return
     }
   } else if (r.phase === 'camp') {
@@ -427,9 +440,9 @@ export function dig(p: Profile, i: number) {
     for (let n = 0; n < rank(r, 'pulse'); n++) safe(r)
   }
   const strike = attack(p)
-  if (r.hp && strike && r.actions % 12 === 0) {
-    if (r.actions === 12 && r.owned.includes('pulse')) r.notice = 'Sonar blocked the strike'
-    else wound(r, strike, 'Guardian strike')
+  if (r.hp && strike && r.actions % strike.interval === 0) {
+    if (r.actions === strike.interval && r.owned.includes('pulse')) r.notice = 'Sonar blocked the strike'
+    else wound(r, strike.damage, 'Guardian strike')
   }
   settle(p)
   return r.notice || hit
