@@ -363,6 +363,7 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
 .draft h3 { font-size: 32px }
 /* A phone has no room beside the board, so the boss looks over it from behind the title. */
 @media (max-aspect-ratio: 4/5) {
+  h1 i { display: none }
   .boss h1 { opacity: 0 }
 }
 @media (max-width: 740px), (max-height: 690px) {

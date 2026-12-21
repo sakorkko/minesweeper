@@ -377,10 +377,18 @@ function finish(lead = 0) {
   const lost = r.phase === 'lost'
   const beaten = !lost && isBoss(r.floor)
   render(false, lead + (lost ? 1100 : beaten ? 1900 : 900))
-  if (lost) return effects.collapse(lead + 1100)
+  if (lost) {
+    cave.miner('fall')
+    return effects.collapse(lead + 1100)
+  }
   const mines = r.cells.flatMap((n, i) => n === mine && r.cover[i] !== 'open' ? [board.children[i]] : [])
   effects.clear(mines, button('vault'), r.reward, lead + (beaten ? 900 : 0))
-  if (beaten) cave.crumble()
+  cave.miner('cheer')
+  if (beaten) {
+    cave.crumble()
+    effects.rubble(get('.frame'))
+    notify(attack(p) ? 'Guardian defeated' : 'The Crusher falls')
+  }
 }
 
 function act(i: number, asFlag: boolean) {
@@ -411,34 +419,51 @@ function act(i: number, asFlag: boolean) {
   const over = r.phase !== 'play'
   // Every dig lowers the countdown by one. Anything above that was pushed back by a big chord.
   const pushed = attack(p) && !struck && !over && !asFlag ? r.strikeIn - strikeIn + 1 : 0
-  if (hit) {
-    if (hit === 'Sonar blocked the strike') sound('scan')
-    else if (hit === 'Blast blocked') sound('blast',1.3,0.45)
-    else sound(hit === 'Mine hit' ? 'blast' : 'rumble')
-    const gain = over ? 0 : r.haul - haul
-    notify([hit, r.hp < hp && `−${hp - r.hp} HP`, gain && `+${gain} ${gain === 1 ? 'crystal' : 'crystals'}`].filter(Boolean).join(' · '))
-  } else if (over) sound('reward')
-  else if (r.chords > chords) {
-    sound('dig',0.79)
-    sound('flag',1.18,0.65)
-    if (pushed) {
-      sound('scan',0.8,0.7)
-      notify(`Big chord · Strike pushed back ${pushed}`)
-    } else if (r.owned.includes('combo') && r.chords === 2) notify(`Double Tap · +${rank(r, 'combo')} on clear`)
-  } else if (asFlag) sound('flag',r.cover[i] === 'flag' ? 1 : 0.78)
-  else sound('dig',0.91 + Math.random() * 0.18)
+  if (struck) {
+    save()
+    ignorePresses(effects.impact)
+    cave.strike()
+    effects.strike(board, get('.frame'), hit === 'Sonar blocked the strike')
+    setTimeout(show, effects.impact)
+  } else show()
 
-  finish(struck ? 700 : 0)
-  const frame = get('.frame')
-  if (spent !== undefined) {
-    if (r.hp === hp) effects.shield(board.children[spent])
-    else effects.blast(board.children[spent], frame)
-    cave.flinch()
+  function show() {
+    if (hit) {
+      if (hit === 'Sonar blocked the strike') sound('scan')
+      else if (hit === 'Blast blocked') sound('blast',1.3,0.45)
+      else sound(hit === 'Mine hit' ? 'blast' : 'rumble')
+      const gain = over ? 0 : r.haul - haul
+      notify([hit, r.hp < hp && `−${hp - r.hp} HP`, gain && `+${gain} ${gain === 1 ? 'crystal' : 'crystals'}`].filter(Boolean).join(' · '))
+    } else if (over) sound('reward')
+    else if (r.chords > chords) {
+      sound('dig',0.79)
+      sound('flag',1.18,0.65)
+      if (pushed) {
+        sound('scan',0.8,0.7)
+        notify(`Big chord · Strike pushed back ${pushed}`)
+      } else if (r.owned.includes('combo') && r.chords === 2) notify(`Double Tap · +${rank(r, 'combo')} on clear`)
+    } else if (asFlag) sound('flag',r.cover[i] === 'flag' ? 1 : 0.78)
+    else sound('dig',0.91 + Math.random() * 0.18)
+
+    finish(struck ? 500 : 0)
+    if (spent !== undefined) {
+      if (r.hp === hp) effects.shield(board.children[spent])
+      else effects.blast(board.children[spent], get('.frame'))
+    }
+    if (r.hp < hp) {
+      effects.lose(get('.hearts'))
+      if (!over) cave.miner('flinch')
+    }
+    if (pushed) {
+      const count = get('#strike b')
+      const start = r.strikeIn - pushed
+      count.textContent = String(start)
+      effects.pushBack(board.children[i], [...document.querySelectorAll('.pips i')].slice(start, r.strikeIn), landed => {
+        count.textContent = String(start + landed)
+        if (landed === pushed) cave.recoil()
+      })
+    } else if (opened.length >= 18) effects.bats(board.children[i])
   }
-  if (struck) effects.strike(board, frame, hit === 'Sonar blocked the strike')
-  if (r.hp < hp) effects.lose(get('.hearts'))
-  if (pushed) effects.pushBack(board.children[i], [...document.querySelectorAll('.pips i')].slice(r.strikeIn - pushed, r.strikeIn))
-  if (opened.length >= 18) effects.bats(board.children[i])
 }
 
 function cellIndex(event: Event) {

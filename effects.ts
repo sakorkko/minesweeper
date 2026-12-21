@@ -55,6 +55,16 @@ export function createEffects(canvas: HTMLCanvasElement) {
     const r = element.getBoundingClientRect()
     return { x: (r.left + r.width / 2) / size, y: (r.top + r.height / 2) / size, width: r.width / size }
   }
+  // A lump with its corners knocked off, lit from above.
+  function boulder(x: number, y: number, w: number, n: number) {
+    const [lit, face, , dark] = n % 2 ? rocks : [rocks[1], rocks[2], '', rocks[3]]
+    box(x + 1, y, w - 2, w, dark)
+    box(x, y + 1, w, w - 2, dark)
+    box(x + 1, y + 1, w - 2, w - 3, face)
+    box(x + 1, y, w - 3, 1, lit)
+    box(x, y + 1, 1, w >> 1, lit)
+    if (w > 6) box(x + (n % 3) + 2, y + (w >> 1), w >> 2, 1, dark)
+  }
   function chips(from: Spot, count: number, colors: string[], force = 1, delay = 0) {
     play(800, age => {
       const t = age / 1000
@@ -65,12 +75,14 @@ export function createEffects(canvas: HTMLCanvasElement) {
       }
     }, delay)
   }
-  function flash(element: Element, frames: Keyframe[], duration: number, delay = 0) {
-    if (!calm.matches) element.animate(frames, { duration, delay })
+  function flash(element: Element, frames: Keyframe[], duration: number, delay = 0, fill: FillMode = 'none') {
+    if (!calm.matches) element.animate(frames, { duration, delay, fill })
   }
   const jolt = (element: Element, y: number) => flash(element, [{ translate: `0 ${y}px` }, { translate: `0 ${-y / 2}px` }, { translate: '0 0' }], 180)
 
   return {
+    // How long a fist takes to land. Its damage shows only then.
+    impact: calm.matches ? 0 : 260,
     blast(tile: Element, frame: Element) {
       const c = middle(tile)
       play(620, age => {
@@ -101,8 +113,8 @@ export function createEffects(canvas: HTMLCanvasElement) {
       })
       chips(c, 16, ['#59dff2', '#b8fbff', '#2f8fc4'], .8, 340)
     },
-    // Sparks run from the chord to the countdown it pushed back.
-    pushBack(tile: Element, pips: Element[]) {
+    // Sparks run from the chord to the countdown it pushed back. `landed` runs as each arrives.
+    pushBack(tile: Element, pips: Element[], landed: (count: number) => void) {
       const from = middle(tile)
       for (const [k, pip] of pips.entries()) {
         const to = middle(pip)
@@ -111,16 +123,23 @@ export function createEffects(canvas: HTMLCanvasElement) {
           const bow = Math.sin(t * Math.PI) * (k % 2 ? 14 : -14)
           box(from.x + (to.x - from.x) * t + bow, from.y + (to.y - from.y) * t * t, n < 2 ? 3 : n < 5 ? 2 : 1, n < 2 ? 3 : n < 5 ? 2 : 1, n < 2 ? '#ffffff' : '#59f0e6')
         }, k * 130 + n * 16)
-        flash(pip, [{ background: '#131427', scale: 1 }, { background: '#fff', scale: 1.9, offset: .01 }, { background: '#59f0e6', scale: 1.3, offset: .4 }, { scale: 1 }], 480, 320 + k * 130)
+        flash(pip, [{ background: '#131427', scale: 1 }, { background: '#fff', scale: 1.9, offset: .01 }, { background: '#59f0e6', scale: 1.3, offset: .4 }, { scale: 1 }], 480, 320 + k * 130, 'backwards')
         chips(to, 6, ['#59f0e6', '#ffffff'], .5, 330 + k * 130)
+        setTimeout(landed, calm.matches ? 0 : 330 + k * 130, k + 1)
       }
     },
     // The guardian's fist comes down on the board.
     strike(board: Element, frame: Element, blocked: boolean) {
       const c = middle(board)
       const rest = c.y - 6
-      play(760, age => {
-        const y = age < 130 ? -50 + (rest + 50) * (age / 130) ** 2 : age < 430 ? rest : rest - (age - 430) ** 2 / 500
+      // It swings in from the guardian: beside the board, or above it on a phone.
+      const from = innerWidth > innerHeight * .8 ? { x: c.x + c.width * .95, y: c.y - 30 } : { x: c.x, y: -40 }
+      play(890, time => {
+        const t = Math.min(1, time / 260)
+        const back = Math.max(0, time - 560) / 330
+        const x = from.x + (c.x - from.x) * (t * t - back * back)
+        const y = from.y + (rest - from.y) * (t * t - back * back) - Math.sin(t * Math.PI) * 24
+        const age = time - 130
         if (age > 130 && age < 640) for (let n = 0; n < 9; n++) {
           const angle = n * .7 + .2
           const reach = Math.min(1, (age - 130) / 110) * spread(n + 3, 16, 34)
@@ -130,21 +149,21 @@ export function createEffects(canvas: HTMLCanvasElement) {
           const r = ease((age - 130) / 250) * 40
           disc({ x: c.x, y: c.y + 14 }, r, blocked ? '#59dff2' : '#ffae6a', r - Math.max(1, 4 - age / 95))
         }
-        ctx.drawImage(stone, 120, 0, 40, 46, Math.round(c.x - 20), Math.round(y - 22), 40, 46)
+        ctx.drawImage(stone, 120, 0, 40, 46, Math.round(x - 20), Math.round(y - 22), 40, 46)
       })
-      chips({ x: c.x, y: c.y + 16 }, 26, blocked ? ['#59dff2', '#b8fbff'] : rocks, 1.2, 130)
-      if (!calm.matches) setTimeout(() => jolt(frame, blocked ? 4 : 11), 130)
+      chips({ x: c.x, y: c.y + 16 }, 26, blocked ? ['#59dff2', '#b8fbff'] : rocks, 1.2, 260)
+      if (!calm.matches) setTimeout(() => jolt(frame, blocked ? 4 : 11), 260)
     },
     // Opening a big cavern wakes whatever slept there.
     bats(tile: Element) {
       const c = middle(tile)
-      play(1500, age => {
-        for (let n = 0; n < 7; n++) {
-          const t = (age - n * 70) / 1000
+      const way = c.x * 2 > canvas.width ? 1 : -1
+      play(1000, age => {
+        for (let n = 0; n < 5; n++) {
+          const t = (age - n * 55) / 1000
           if (t < 0) continue
-          const way = n % 2 ? 1 : -1
-          const x = c.x + way * t * spread(n + 2, 30, 95) + Math.sin(t * 9 + n) * 5
-          const y = c.y - t * spread(n + 4, 60, 130) + Math.cos(t * 11 + n) * 4
+          const x = c.x + way * (t * spread(n + 2, 90, 150) + t * t * 150)
+          const y = c.y - t * spread(n + 4, 20, 110) + Math.cos(t * 13 + n) * 4
           const rows = flap[Math.floor(age / 85 + n) % 2]
           for (const [color, dy] of [['#b3a2ea', -1], ['#1a1336', 0]] as const) for (const [j, row] of rows.entries())
             for (const [i, ch] of [...row].entries()) if (ch === '#') box(x + i - 5, y + j + dy, 1, 1, color)
@@ -173,6 +192,20 @@ export function createEffects(canvas: HTMLCanvasElement) {
       }
       flash(vault, [{ filter: 'brightness(1.9)', scale: 1.08 }, { filter: 'none', scale: 1 }], 260, delay + 600)
     },
+    // What is left of the guardian tumbles past the frame.
+    rubble(frame: Element) {
+      const r = frame.getBoundingClientRect()
+      play(1300, age => {
+        for (let n = 0; n < 18; n++) {
+          const t = (age - spread(n + 1, 0, 350)) / 1000
+          if (t < 0) continue
+          const w = 4 + n % 4 * 2
+          const side = n % 2 ? 1 : -1
+          const x = (r.left + r.width / 2 + side * r.width * Math.min(.5, spread(n + 3, .1, .3) + t * .5)) / size
+          boulder(x, r.top / size - 14 - Math.sin(Math.min(1, t * 3) * Math.PI) * 9 + (x * size < r.left + 14 || x * size > r.right - 14 ? 420 * (t - .3) ** 2 : 0), w, n)
+        }
+      }, 560)
+    },
     // Rocks come down over everything.
     collapse(length: number) {
       play(length, age => {
@@ -182,8 +215,7 @@ export function createEffects(canvas: HTMLCanvasElement) {
           const w = 3 + n % 5 * 2
           const x = spread(n + 60, 0, canvas.width)
           const y = -12 + 330 * t * t + 40 * t
-          box(x, y, w, w - 1, rocks[1 + n % 3])
-          box(x, y, w, 1, rocks[0])
+          boulder(x, y, w, n)
         }
       })
     },
