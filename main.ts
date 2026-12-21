@@ -1,6 +1,6 @@
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
-import { advance, bounty, cards, damage, dig, flag, newProfile, rank, region, repair, restore, scan, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
+import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, restore, sandboxProfile, scan, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { mine } from './board.ts'
 
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -20,7 +20,15 @@ function load(): Profile {
   } catch { storage = false }
   return newProfile(seed())
 }
-const p = load()
+const sandboxKey = 'minebound-sandbox'
+type Sandbox = { profile: Profile, showMines: boolean, seed: number }
+let sandbox: Sandbox | null = null
+try {
+  const saved = sessionStorage.getItem(sandboxKey)
+  if (saved) sandbox = JSON.parse(saved)
+} catch { storage = false }
+let campaign = load()
+let p = sandbox?.profile ?? campaign
 let r = p.run
 let flagging = false
 let audio: AudioContext | undefined
@@ -64,6 +72,11 @@ function tile(i: number) {
   cell.className = open ? exposed ? 'exploded' : 'open n' + n : 'rock ' + state
   if (open) cell.innerHTML = exposed ? icon('mine') : n ? String(n) : ''
   else if (state !== 'closed') cell.innerHTML = icon(state)
+  else if (sandbox?.showMines && n === mine) {
+    cell.innerHTML = icon('mine')
+    cell.ariaLabel += ', hidden mine'
+    cell.classList.add('peek')
+  }
   cell.tabIndex = -1
   return cell
 }
@@ -109,11 +122,15 @@ function updateZoom() {
 new ResizeObserver(updateZoom).observe(board)
 
 function save() {
-  try { localStorage.setItem(key, JSON.stringify(p)) } catch { storage = false }
+  try {
+    if (sandbox) sessionStorage.setItem(sandboxKey, JSON.stringify(sandbox))
+    else localStorage.setItem(key, JSON.stringify(p))
+  } catch { storage = false }
 }
 
 function render(fresh = false) {
   save()
+  document.body.classList.toggle('sandbox', !!sandbox)
   if (fresh) {
     flagging = false
     board.classList.remove('overview')
@@ -233,6 +250,10 @@ function panel(title: string, content: string, eyebrow = '', dismiss = true) {
     <div class="eyebrow">${eyebrow}</div><h2 id="heading">${title}</h2>${content}`
   dialog.oncancel = event => { if (!dismiss) event.preventDefault() }
   if (dismiss) get('.close').onclick = () => dialog.close()
+  if (!dismiss && (sandbox || r.phase === 'won' || r.phase === 'lost')) {
+    dialog.insertAdjacentHTML('beforeend', '<button id="dev-link">Developer settings</button>')
+    button('dev-link').onclick = developerSettings
+  }
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
@@ -409,9 +430,105 @@ button('menu').onclick = () => {
     <p>${storage ? 'Progress saves automatically in this browser.' : 'Storage unavailable. Progress is temporary.'}</p>
     <button class="primary" id="resume">Resume</button>
     <button class="full" id="gear">Starting tools</button>
-    <button class="full" id="camp">Elevator &amp; new expedition</button>`)
+    <button class="full" id="camp">Elevator &amp; new expedition</button>
+    <button id="dev-link">Developer settings</button>`)
+  button('dev-link').onclick = developerSettings
   button('resume').onclick = () => dialog.close()
   button('gear').onclick = vault
   button('camp').onclick = () => camp()
 }
+
+function developerSettings() {
+  const keys = Object.keys(cards) as Card[]
+  const groups = ['Blast', 'Precision', 'Scout'].map(family => `
+    <fieldset class="${family}"><legend>${family}</legend>
+      ${keys.filter(key => cards[key][0] === family).map(key => {
+        const [,name,text,image] = cards[key]
+        return `<label title="${text}">${icon(image)}${name}
+          <select name="${key}" aria-label="${name}">
+            ${Array.from({ length: maxRank(key) + 1 }, (_, level) =>
+              `<option value="${level}" ${rank(r,key) === level ? 'selected' : ''}>${level || 'Off'}</option>`).join('')}
+          </select></label>`
+      }).join('')}
+    </fieldset>`).join('')
+
+  panel('Developer settings', `
+    <p>Start a fresh test board. Sandbox changes stay in this tab and leave your campaign untouched.</p>
+    <form id="settings">
+      <div class="parameters">
+        <label>Floor<input name="floor" type="number" min="1" max="999999" required value="${r.floor}"></label>
+        <label>Board seed<input name="seed" type="number" min="0" max="4294967295" required value="${sandbox?.seed ?? seed()}"></label>
+        <label>Starting tool<select name="tool">${(Object.keys(tools) as Tool[]).map(id =>
+          `<option value="${id}" ${id === r.tool ? 'selected' : ''}>${tools[id].name}</option>`).join('')}</select></label>
+        <label>Health<select name="health"><option value="0">Full</option>
+          ${[1,2,3,4,5,6].map(n => `<option value="${n}">${n} / max</option>`).join('')}</select></label>
+        <label>Crystals<input name="bank" type="number" min="0" max="99999" required value="${p.bank}"></label>
+      </div>
+      <div class="options">
+        <label><input name="mines" type="checkbox" ${sandbox?.showMines ? 'checked' : ''}>Show mines</label>
+        <label><input name="stops" type="checkbox" ${p.repaired.length === stops.length ? 'checked' : ''}>Unlock all stops</label>
+        <button id="boss" type="button">Next guardian</button>
+        <button id="reroll" type="button">New seed</button>
+      </div>
+      <div class="ranks">${groups}</div>
+      <div class="options">
+        <button type="button" id="clear-cards">Clear powers</button>
+        <button type="button" id="max-cards">Max powers</button>
+      </div>
+      <div class="actions">
+        ${sandbox ? '<button class="full" type="button" id="exit-dev">Return to campaign</button>' : ''}
+        <button class="primary" type="submit">Start test floor</button>
+      </div>
+    </form>`, 'Sandbox')
+  if (r.phase !== 'play') {
+    get('.close').onclick = result
+    dialog.oncancel = event => { event.preventDefault(); result() }
+  }
+  const form = document.querySelector<HTMLFormElement>('#settings')!
+  const floor = form.querySelector<HTMLInputElement>('[name=floor]')!
+  button('boss').onclick = () => { floor.valueAsNumber = (Math.floor((floor.valueAsNumber || 1) / 10) + 1) * 10 }
+  button('reroll').onclick = () => { form.querySelector<HTMLInputElement>('[name=seed]')!.valueAsNumber = seed() }
+  const selectors = form.querySelectorAll<HTMLSelectElement>('fieldset select')
+  const life = form.querySelector<HTMLSelectElement>('[name=life]')!
+  const health = form.querySelector<HTMLSelectElement>('[name=health]')!
+  function updateHealth() {
+    const max = 3 + Number(life.value)
+    for (const option of health.options) option.disabled = Number(option.value) > max
+    if (Number(health.value) > max) health.value = '0'
+    health.options[0].text = `Full (${max})`
+  }
+  life.onchange = updateHealth
+  updateHealth()
+  for (const id of ['clear-cards', 'max-cards']) {
+    button(id).onclick = () => {
+      for (const select of selectors) select.selectedIndex = id === 'clear-cards' ? 0 : select.options.length - 1
+      updateHealth()
+    }
+  }
+  if (sandbox) button('exit-dev').onclick = () => {
+    try { sessionStorage.removeItem(sandboxKey) } catch { storage = false }
+    sandbox = null
+    if (storage) campaign = load()
+    p = campaign
+    r = p.run
+    dialog.close()
+    render(true)
+  }
+  form.onsubmit = event => {
+    event.preventDefault()
+    const data = new FormData(form)
+    const settings = {
+      floor: floor.valueAsNumber, seed: Number(data.get('seed')), tool: data.get('tool') as Tool,
+      health: Number(data.get('health')), bank: Number(data.get('bank')),
+      allStops: data.has('stops'),
+      owned: keys.flatMap(key => Array<Card>(Number(data.get(key))).fill(key)),
+    }
+    p = sandboxProfile(campaign, settings)
+    sandbox = { profile: p, showMines: data.has('mines'), seed: settings.seed }
+    r = p.run
+    dialog.close()
+    render(true)
+  }
+}
+button('dev-mode').onclick = developerSettings
 render(true)

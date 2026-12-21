@@ -500,3 +500,66 @@ dialog:has(.shaft) { width: min(515px, 95vw); padding: 22px 24px }
   #vault { padding-inline: 5px; min-width: 44px }
   .foot:has(#zoom:not([hidden])) #hint { font-size: 15px }
 }
+
+#dev-mode { display: none }
+.sandbox .logo { display: none }
+.sandbox #dev-mode {
+  pointer-events: auto;
+  display: flex;
+  padding: 5px 12px 8px;
+  color: var(--gold);
+  font-size: 25px;
+  gap: 7px;
+}
+#dev-mode::before { content: '◆'; font-size: 13px }
+#board .peek img { opacity: .65 }
+#dev-link {
+  margin: 15px auto 0;
+  color: #c1bae3;
+  font-size: 21px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+dialog:has(#settings) { width: min(924px, 94vw) }
+#settings { text-align: left; font: 730 15px 'Nunito Variable',sans-serif }
+.parameters, .ranks { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+.parameters { grid-template-columns: 1fr 1.6fr 1.5fr 1fr 1fr; margin-top: 20px }
+#settings :is(select,input[type=number]) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border-radius: 6px;
+  background: #14142a;
+  border: 1px solid #635987;
+  color: var(--cream);
+  padding: 7px;
+  font: inherit;
+  font-size: 16px;
+}
+#settings input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--gold); margin: 0 }
+.options, .options label, #settings fieldset label, .actions { display: flex; align-items: center; gap: 8px }
+.options { margin: 14px 0; gap: 10px 18px; flex-wrap: wrap }
+.options button { font: 21px var(--pixel); padding: 6px 12px 9px }
+.options button:first-of-type { margin-left: auto }
+.ranks fieldset { border-radius: 8px; border: 2px solid #494263; min-width: 0; margin: 0; padding: 4px 11px 9px }
+.ranks legend { font: 24px var(--pixel); color: var(--accent); padding-inline: 5px }
+.ranks fieldset label { min-height: 46px; font-size: 14px; line-height: 1.2 }
+.ranks img { width: 21px }
+#settings .ranks select { width: 63px; margin: 0 0 0 auto; padding: 5px }
+.actions { position: sticky; bottom: -28px; background: #23203c; padding: 6px 0 14px }
+.actions button { margin: 0; font: 26px var(--pixel) }
+@media (max-width: 850px) {
+  .ranks { grid-template-columns: 1fr }
+  .parameters { grid-template-columns: 1fr 1fr }
+  .options button:first-of-type { margin-left: 0 }
+  .actions { bottom: -22px }
+  .actions button { font-size: 22px; padding: 10px 5px 14px }
+  .sandbox #dev-mode { font-size: 21px; padding-inline: 7px }
+  dialog:has(#settings) h2 { font-size: 32px }
+}
+@media (max-width: 370px) {
+  .sandbox #dev-mode::before { display: none }
+}

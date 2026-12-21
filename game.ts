@@ -25,6 +25,7 @@ export const cards = {
 } as const
 export type Card = keyof typeof cards
 const stackable: Card[] = ['pay', 'sparks', 'combo', 'echo', 'triple', 'lens', 'life', 'pulse', 'clean', 'light']
+export const maxRank = (card: Card) => stackable.includes(card) ? 3 : 1
 export const rank = (r: Run, card: Card) => r.owned.filter(c => c === card).length
 
 export const stops = Array.from({ length: 15 }, (_, i) => ({
@@ -73,14 +74,15 @@ function floorState(floor: number) {
   return { floor, chords: 0, dug: 0, hits: 0, paid: false, reward: 0 }
 }
 
-function newRun(tool: Tool, seed: number, start = 1, picks = 0) {
+function newRun(tool: Tool, seed: number, start = 1, picks = 0, owned: Card[] = []) {
   const rng = { seed }
   const board = generate(rng, start)
+  const max = 3 + owned.filter(card => card === 'life').length
   const run = {
-    ...floorState(start), start, picks, ...board, ...rng, tool, hp: 3, max: 3, haul: 0,
+    ...floorState(start), start, picks, ...board, ...rng, tool, hp: max, max, haul: 0,
     scans: Number(tool === 'scanner'), regionShield: tool === 'helmet',
-    floorShield: false, insured: false, survived: 0, phase: 'play' as Phase,
-    owned: [] as Card[], offers: [] as Card[],
+    floorShield: false, insured: owned.includes('insurance'), survived: 0, phase: 'play' as Phase,
+    owned, offers: [] as Card[],
   }
   if (picks) {
     run.phase = 'lift'
@@ -94,6 +96,24 @@ export function newProfile(seed: number): Profile {
     bank: 0, best: 0, deepest: 1, cleared: 0, repaired: [],
     unlocked: ['scanner'], tool: 'scanner', muted: false, run: newRun('scanner', seed),
   }
+}
+
+type SandboxSettings = {
+  floor: number, seed: number, tool: Tool, owned: Card[], health: number,
+  bank: number, allStops: boolean
+}
+
+export function sandboxProfile(base: Profile, settings: SandboxSettings) {
+  const { floor, seed, tool, owned, health, bank, allStops } = settings
+  const run = newRun(tool, seed, floor, 0, owned)
+  if (health) run.hp = Math.min(health, run.max)
+  const profile: Profile = {
+    ...base, run, tool, bank, unlocked: Object.keys(tools) as Tool[],
+    deepest: Math.max(floor, base.deepest),
+    repaired: allStops ? stops.map(s => s.floor) : [...base.repaired],
+  }
+  settle(profile)
+  return profile
 }
 
 export function startRun(p: Profile, floor: number, seed: number) {
@@ -127,7 +147,7 @@ function safe(r: Run) {
 
 function draft(r: Run): Card[] {
   const pool = (Object.keys(cards) as Card[]).filter(key =>
-    rank(r, key) < (stackable.includes(key) ? 3 : 1))
+    rank(r, key) < maxRank(key))
   if (pool.length < 3) return []
   const offers: Card[] = []
   for (const family of ['Blast', 'Precision', 'Scout']) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { around, layout, generate, mine, random, solvable } from './board.ts'
-import { advance, cards, chordTargets, dig, flag, newProfile, rank, repair, restore, scan, startRun, stops } from './game.ts'
+import { advance, cards, chordTargets, dig, flag, newProfile, rank, repair, restore, sandboxProfile, scan, startRun, stops } from './game.ts'
 
 test('openings are deducible and each fallback seed passes on its first attempt', () => {
   const rng = { seed: 812 }
@@ -172,4 +172,23 @@ test('each repaired stop grants two picks per ten floors up to ten with no skipp
     assert.equal(p.run.owned.length,Math.min(10, (stop.floor - 1) / 5))
     assert.equal(p.run.haul,0)
   }
+})
+
+test('sandbox jumps apply powers before the opening and isolate unlocks and rewards', () => {
+  const campaign = newProfile(555)
+  const before = structuredClone(campaign)
+  const sandbox = sandboxProfile(campaign, {
+    floor: 100, seed: 33, bank: 550, health: 1, tool: 'helmet', allStops: true,
+    owned: ['armor','lens','lens','life','insurance'],
+  })
+  const r = sandbox.run
+  assert.equal(r.floor,100)
+  assert.equal(r.hp,1)
+  assert.equal(r.max,4)
+  assert.equal(r.scans,2)
+  assert.ok(r.floorShield && r.regionShield && r.insured)
+  assert.equal(sandbox.repaired.length,stops.length)
+  for (const [i,n] of r.cells.entries()) if (n === mine) dig(sandbox,i)
+  assert.equal(r.phase,'lost')
+  assert.deepEqual(campaign,before)
 })
