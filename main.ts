@@ -1,6 +1,7 @@
+import { attack, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, oxygenCost, payout, progression, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
-import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, restore, sandboxProfile, scan, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
+import { advance, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, scan, startRun, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { mine } from './board.ts'
 
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -18,14 +19,19 @@ function load(): Profile {
     const save = localStorage.getItem(key)
     if (save) return restore(JSON.parse(save))
   } catch { storage = false }
-  return newProfile(seed())
+  const profile = newProfile(seed())
+  profile.run.phase = 'idle'
+  return profile
 }
 const sandboxKey = 'minebound-sandbox'
 type Sandbox = { profile: Profile, showMines: boolean, seed: number }
 let sandbox: Sandbox | null = null
 try {
   const saved = sessionStorage.getItem(sandboxKey)
-  if (saved) sandbox = JSON.parse(saved)
+  if (saved) {
+    sandbox = JSON.parse(saved)
+    if (sandbox) restore(sandbox.profile)
+  }
 } catch { storage = false }
 let campaign = load()
 let p = sandbox?.profile ?? campaign
@@ -129,6 +135,8 @@ function save() {
 }
 
 function render(fresh = false) {
+  base.hidden = true
+  base.replaceChildren()
   save()
   document.body.classList.toggle('sandbox', !!sandbox)
   if (fresh) {
@@ -144,8 +152,7 @@ function render(fresh = false) {
   document.body.style.setProperty('--rows', String(r.cells.length / r.width))
   get('h1').innerHTML = `<i></i>${boss ? r.floor === 5 ? 'The Crusher' : 'Shaft Guardian' : region(r.floor)}<i></i>`
   button('vault').innerHTML = gems(p.bank + (['lost','won'].includes(r.phase) ? 0 : r.haul))
-  button('sound').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="none" d="M1 7h4l6-5v16l-6-5H1z"/><path d="${p.muted ? 'M14 7l5 6m0-6-5 6' : 'M14 6q4 4 0 8m2-11q7 7 0 14'}"/></svg>`
-  button('sound').ariaLabel = button('sound').title = p.muted ? 'Enable sound' : 'Mute sound'
+  updateSound()
   let remaining = 0
   for (const [i, n] of r.cells.entries()) {
     if (n === mine && r.cover[i] !== 'open') remaining++
@@ -159,6 +166,20 @@ function render(fresh = false) {
       Floor ${r.floor}</button>
     <div class="mines" title="Mines minus flags and spent mines" aria-label="${remaining} mines left">${icon('mine')}${String(remaining).padStart(2,'0')}</div>`
   button('elevator').onclick = () => camp()
+  const air = capacity(p.meta)
+  const low = r.air <= 5
+  const cost = oxygenCost(p)
+  const hazard = hazardAt(p.meta, r.floor)
+  const strike = attack(p)
+  const warnings = [
+    r.air < cost ? 'Next dig costs 1 heart' : hazard?.extraAirEvery ? `Thin air · −${cost} O₂` : '',
+    hazard?.hit ? `${hazard.name} · −1 ♥ on clear` : '',
+    strike ? `${r.actions < 12 && r.owned.includes('pulse') ? 'Sonar block' : '−' + strike + ' ♥'} in ${12 - r.actions % 12} digs` : '',
+  ].filter(Boolean)
+  get('#air').innerHTML = `<span class="${low ? 'low' : ''}">O₂ ${r.air}/${air}</span>
+    <progress max="${air}" value="${r.air}" aria-label="Oxygen"></progress>
+    <button id="workshop">Upgrades</button>`
+  button('workshop').onclick = () => workshop()
   drawBoard(fresh)
   board.classList.toggle('flagging', flagging)
   button('dig').ariaPressed = String(!flagging)
@@ -170,9 +191,11 @@ function render(fresh = false) {
     ? '<span class="chord-hint">Click a number to chord</span>'
     : r.paid ? 'Blast bounty collected' : `Survive a blast for ${gems(bounty(r))}`
   get('#hint').innerHTML = !storage ? 'Storage unavailable · progress is temporary' :
+    warnings.length ? warnings.join(' · ') :
     boss ? `Boss floor · Blasts cost 2 hearts${!r.paid ? ' · Bounty ' + gems(bounty(r)) : ''}` :
     `<span class="controls"><span class="mouse"></span> Dig <span class="mouse right"></span> Flag <b>·</b></span>${tip}`
-  if (r.phase !== 'play') result()
+  if (r.phase === 'idle') home()
+  else if (r.phase !== 'play') result()
 }
 
 function act(i: number, asFlag: boolean) {
@@ -182,7 +205,7 @@ function act(i: number, asFlag: boolean) {
   const chords = r.chords
   if (asFlag) flag(r, i)
   const hit = asFlag ? '' : dig(p, i)
-  if (old === r.cover.join()) {
+  if (!hit && old === r.cover.join()) {
     if (!asFlag && r.cover[i] !== 'open') notify('Remove the flag to dig here')
     else if (!asFlag && r.cells[i] > 0) notify('Match the number with nearby flags')
     return
@@ -218,7 +241,7 @@ board.oncontextmenu = event => {
   if (i !== undefined) act(i, true)
 }
 document.onkeydown = event => {
-  if (dialog.open || event.altKey || event.ctrlKey || event.metaKey) return
+  if (!base.hidden || dialog.open || event.altKey || event.ctrlKey || event.metaKey) return
   const key = event.key.toLowerCase()
   if (['d','f','s'].includes(key) && !event.repeat) button(({d:'dig', f:'flag', s:'scan'})[key]!).click()
   if (!board.contains(document.activeElement)) return
@@ -243,14 +266,14 @@ button('scan').onclick = () => {
   render()
   centerTile(r.cover.findIndex((state,i) => state !== before[i]))
 }
-button('sound').onclick = () => { p.muted = !p.muted; tone(440, 660); render() }
+button('sound').onclick = () => { p.muted = !p.muted; tone(440, 660); updateSound(); save() }
 
 function panel(title: string, content: string, eyebrow = '', dismiss = true) {
   dialog.innerHTML = `${dismiss ? '<button class="close" aria-label="Close">×</button>' : ''}
     <div class="eyebrow">${eyebrow}</div><h2 id="heading">${title}</h2>${content}`
   dialog.oncancel = event => { if (!dismiss) event.preventDefault() }
   if (dismiss) get('.close').onclick = () => dialog.close()
-  if (!dismiss && (sandbox || r.phase === 'won' || r.phase === 'lost')) {
+  if (base.hidden && !dismiss && (sandbox || r.phase === 'won' || r.phase === 'lost')) {
     dialog.insertAdjacentHTML('beforeend', '<button id="dev-link">Developer settings</button>')
     button('dev-link').onclick = developerSettings
   }
@@ -266,18 +289,21 @@ function cardView(key: Card, pick: boolean) {
     <div><small>${family}</small><h3>${name}${level > 1 ? ` ×${level}` : ''}</h3><p>${level > 1 ? 'Per rank · ' : ''}${text}</p></div></${tag}>`
 }
 function result() {
-  const title = `Floor ${r.floor} cleared · +${r.reward} ${icon('gem')}`
+  const title = `Floor ${r.floor} cleared · +${r.reward} ${icon('gem')}${hazardAt(p.meta,r.floor)?.hit ? ' · ' + r.notice : ''}`
   if (r.phase === 'won' || r.phase === 'lost') {
     const won = r.phase === 'won'
     tone(...(won ? [390,490,580,780] : [230,190,115]))
     panel(won ? 'Back at camp' : 'Cave-in!', `
       <img class="portrait" src="./assets/miner.png" alt="">
       <p>Floor ${r.start} → ${r.floor} · Deepest floor ${p.deepest}</p>
-      <p>Banked ${gems(r.haul)} · Vault ${gems(p.bank)}</p>
-      <button class="primary" id="again">Choose starting floor</button>
+      ${!won && r.notice ? `<p>Last hit · ${r.notice}</p>` : ''}
+      <p>Banked ${gems(r.banked)} · Vault ${gems(p.bank)}</p>
+      <button class="primary" id="again">Mining camp</button>
+      <button class="full" id="upgrade">Permanent upgrades</button>
       <button class="full" id="shop">Starting tools</button>`, 'Expedition complete', false)
-    button('again').onclick = () => camp()
+    button('again').onclick = home
     button('shop').onclick = vault
+    button('upgrade').onclick = () => workshop()
     return
   }
   tone(440,554,660,880)
@@ -286,20 +312,40 @@ function result() {
     panel(riding ? 'Pack your gear' : 'Choose a power', `
       <div class="draft">${r.offers.map(c => cardView(c,true)).join('')}</div>
       <p>${riding ? `Choose ${r.picks} more before entering ${region(r.floor)}.` : 'Pick one to keep for this run. Duplicate powers stack.'}</p>
+      ${r.rerolls ? `<button class="full" id="reroll">Reroll · ${r.rerolls} left</button>` : ''}
       ${riding && r.owned.length ? `<p>${r.owned.map(c => cards[c][1]).join(' · ')}</p>` : ''}`,
-      riding ? `Elevator · Floor ${r.start}` : title, false)
+      riding ? `Starting gear · Floor ${r.start}` : title, false)
+    if (r.rerolls) button('reroll').onclick = () => {
+      const remaining = r.rerolls
+      reroll(r)
+      if (remaining === r.rerolls) { button('reroll').textContent = 'No other powers left'; return }
+      save()
+      result()
+    }
     for (const card of r.offers) get(`[data-card="${card}"]`).onclick = () => descend(card)
+  } else if (r.phase === 'second') {
+    panel('Armour broken', `<p>One more board to defeat this guardian. Oxygen and scans refill. Hearts carry over.</p>
+      <button class="primary" id="next">Fight the second stage</button>`, 'Floor 30 · Stage 1 cleared', false)
+    button('next').onclick = () => descend('next')
   } else if (r.phase === 'checkpoint') {
     const stop = stops.find(s => s.floor === r.floor + 1)
-    panel('Guardian defeated', `
-      ${stop && !p.repaired.includes(stop.floor) ? `<p>The floor ${stop.floor} stop is available. Repair it at camp for ${gems(stop.cost)}. You can keep descending on foot for free.</p>` : ''}
+    const gate = blocked(p.meta, r.floor + 1)
+    panel(gate ? gate.name : 'Guardian defeated', `
+      ${coreFloors.includes(r.floor) ? `<p>Guardian cores · ${p.meta.cores.length} / 5</p>` : ''}
+      ${gate ? `<p>Floor ${r.floor + 1} requires ${gate.gear}${gate.cost ? ' · ' + gems(gate.cost) : ''}.</p>
+        <p>Spend banked crystals now or return to camp to bank this haul.</p>
+        <button class="primary" id="gate">View gate equipment</button>` :
+        `${stop && !p.repaired.includes(stop.floor) ? `<p>Repair stop ${stop.floor} for ${gems(stop.cost)} at camp or keep walking for free.</p>` : ''}
+        <button class="primary" id="next">Continue to floor ${r.floor + 1}</button>`}
       <p>Haul ${gems(r.haul)} · ${r.hp} / ${r.max} hearts</p>
-      <button class="primary" id="next">Continue to floor ${r.floor + 1}</button>
-      <button class="full" id="return">Bank haul &amp; return to camp</button>`, title, false)
-    button('next').onclick = () => descend('next')
+      <button class="full" id="return">Bank ${gems(payout(p))} &amp; return to camp</button>`, title, false)
+    if (gate) button('gate').onclick = () => workshop('Gates')
+    else button('next').onclick = () => descend('next')
     button('return').onclick = () => descend('return')
   } else if (r.phase === 'camp') {
+    const strike = attack(p, r.floor + 1)
     panel('Make camp', `<p>Boss ahead · Every unblocked mine costs 2 hearts.</p>
+      ${strike ? `<p>${r.floor === 29 ? 'Two boards. ' : ''}Guardian hits for ${strike} hearts every 12 digs.</p>` : ''}
       <p>${r.hp} / ${r.max} hearts · Bounty ${gems(4 + 2 * rank(r,'pay'))}</p>
       <button class="full" id="rest" ${r.hp === r.max ? 'disabled' : ''}>${icon('heart')}${r.hp === r.max ? 'Full health' : 'Rest · Heal 1 heart'}</button>
       <button class="full" id="stash">${icon('gem')}Take 3 crystals</button>`, title, false)
@@ -325,19 +371,118 @@ function launch(floor: number) {
   render(true)
 }
 
+const base = get('#base')
+
+function home() {
+  dialog.close()
+  if (r.phase === 'won' || r.phase === 'lost') {
+    r.phase = 'idle'
+    save()
+  }
+  base.hidden = false
+  const resume = r.phase === 'play'
+  const gate = blocked(p.meta, Infinity)
+  document.body.classList.remove('boss')
+  document.body.style.setProperty('--tone', '0deg')
+  button('vault').innerHTML = gems(p.bank)
+  base.innerHTML = `
+    <h1><i></i>Mining Camp<i></i></h1>
+    <div class="frame">
+      <img class="landscape" src="./assets/camp.png" alt="A miner warming up by a fire beside the mine elevator">
+      <div class="camp-stats"><span>Deepest · ${p.deepest}</span><span>${icon('heart')}${3 + (p.meta.levels.health ?? 0)}</span>
+        <span>O₂ ${capacity(p.meta)}</span><span>${icon('shield')}${p.meta.levels.armour ?? 0}</span></div>
+      <button class="primary" id="start">${icon('pick')}${resume ? 'Resume floor ' + r.floor : 'Start expedition'}</button>
+      <div class="camp-grid">
+        <button id="base-upgrade">${icon('gem')}Upgrades</button>
+        <button id="base-lift">${icon('mark')}Elevator</button>
+        <button id="base-tool">${icon(tools[p.tool].icon)}${tools[p.tool].name}</button>
+        <button id="base-guide">${icon('cards')}Field guide</button>
+      </div>
+      <button id="goal">${gate ? `<span>Gate · Floor ${gate.floor}</span>${gate.gear} ${gate.cost ? gems(gate.cost) : p.meta.cores.length + '/5'}` : 'All gates open · Endless descent'}</button>
+    </div>
+    <button id="dev-link">Developer settings</button>`
+  button('start').onclick = () => {
+    if (!resume) return launch(1)
+    base.hidden = true
+    render(true)
+  }
+  button('base-upgrade').onclick = () => workshop()
+  button('base-lift').onclick = () => camp()
+  button('base-tool').onclick = vault
+  button('base-guide').onclick = () => button('help').click()
+  button('goal').onclick = () => workshop('Gates')
+  button('dev-link').onclick = developerSettings
+}
+
+function workshop(tab: 'Upgrades' | 'Protection' | 'Gates' = 'Upgrades', scroll = 0) {
+  function row(name: string, text: string, image: string, cost: number, done: boolean, action: string) {
+    return `<div class="stock">
+      ${icon(image)}<div><h3>${name}</h3><p>${text}</p></div>
+      ${done ? '<small>Ready</small>' : cost ? `<button data-buy="${action}" aria-label="Buy ${name} for ${cost} crystals" ${cost > p.bank ? 'disabled' : ''}>${gems(cost)}</button>` : `<small>${p.meta.cores.length}/5</small>`}
+    </div>`
+  }
+  let rows: string[]
+  if (tab === 'Upgrades') rows = upgradeKeys.map(key => {
+    const item = upgrades[key]
+    const level = p.meta.levels[key] ?? 0
+    return row(`${item.name} · ${level}/${item.max}`,item.effect,item.icon,item.price * (level + 1),level === item.max,key)
+  })
+  else if (tab === 'Protection') rows = hazards.map(h => {
+    const level = p.meta.protection[h.from] ?? 0
+    const effect = level === 2 ? 'Immune' : h.interval ? `−1 heart every ${h.interval * (level + 1)} floors` : `Extra oxygen every ${2 * (level + 1)} digs`
+    return row(`${h.gear} · ${level}/2`, `${h.from}${h.until === Infinity ? '+' : '–' + h.until} · ${h.name}. ${effect}.`,'shield',h.cost * (level + 1),level === 2,String(h.from))
+  })
+  else rows = gates.map(g => {
+    const ready = g.cost ? p.meta.gear.includes(g.floor) : coreFloors.length === p.meta.cores.length
+    const missing = coreFloors.filter(f => !p.meta.cores.includes(f))
+    const detail = g.cost || ready ? g.name : 'Beat guardians on ' + missing.join(', ')
+    return row(g.gear, `After floor ${g.floor} · ${detail}`,g.cost ? 'pick' : 'gem',g.cost,ready,String(g.floor))
+  })
+  const tabs = ['Upgrades','Protection','Gates'] as const
+  panel('Workshop', `
+    <div class="tabs">${tabs.map(name => `<button aria-pressed="${tab === name}" id="tab-${name}">${name}</button>`).join('')}</div>
+    <p>${tab === 'Gates' ? 'Required for walking and elevator rides. Each purchase lasts forever.' : tab === 'Protection' ? 'First rank halves the frequency. Second rank grants immunity.' : 'Permanent improvements. Starting cards apply on your next expedition.'}</p>
+    <div class="stock-list">${rows.join('')}</div>
+    <button class="full" id="back">Back</button>`, `Bank ${gems(p.bank)}`)
+  function back() {
+    dialog.close()
+    if (!base.hidden) home()
+    else render()
+  }
+  button('back').onclick = back
+  get('.close').onclick = back
+  dialog.oncancel = event => { event.preventDefault(); back() }
+  for (const name of tabs) button('tab-' + name).onclick = () => workshop(name)
+  const list = get('.stock-list')
+  list.scrollTop = scroll
+  list.onclick = event => {
+    const key = (event.target as Element).closest('button')?.dataset.buy
+    if (!key) return
+    const bought = tab === 'Upgrades' ? buyUpgrade(p, key as Upgrade)
+      : tab === 'Protection' ? buyProtection(p, Number(key)) : buyGear(p, Number(key))
+    if (bought) {
+      tone(490,740,980)
+      save()
+      workshop(tab,list.scrollTop)
+    }
+  }
+}
+
 function camp(scroll = 0) {
   const active = r.phase === 'play'
   const stations = [{ floor: 1, cost: 0, picks: 0 }, ...stops]
   const rows = stations.map(({floor, cost, picks}, index) => {
-    const ready = floor === 1 || p.repaired.includes(floor)
-    const locked = !ready && p.cleared < floor - 1
+    picks += p.meta.levels.start ?? 0
+    const gate = blocked(p.meta, floor)
+    const ready = floor === 1 || (!gate && p.repaired.includes(floor))
+    const locked = !ready && (gate || p.cleared < floor - 1)
     const record = p.deepest >= floor && (!stations[index + 1] || p.deepest < floor + 10)
     const label = floor === 1 ? 'Surface' : region(floor)
     return `<div class="station ${ready ? 'lit' : locked ? 'locked' : 'broken'}">
       <div class="rail">${ready ? '<span class="cage"></span>' : '<i></i>'}</div>
       <div class="stop">
         <h3>${floor} · ${label}</h3>
-        <p>${locked ? `Beat the floor ${floor - 1} guardian` : picks ? `Choose ${picks} starting cards` : 'Full descent · No starting cards'}</p>
+        <p>${gate && p.cleared >= floor - 1 ? 'Requires ' + gate.gear : locked ? `Beat the floor ${floor - 1} guardian` : picks ? `Choose ${picks} starting cards` : 'Full descent · No starting cards'}</p>
         ${record ? `<small>${icon('miner')} Record · Floor ${p.deepest}</small>` : ''}
       </div>
       ${ready ? `<button data-ride="${floor}">${floor === 1 ? 'Start' : 'Ride'}</button>` :
@@ -349,12 +494,14 @@ function camp(scroll = 0) {
     <div class="camp-art">${icon('miner')}</div>
     <div class="camp-bar">Vault ${gems(p.bank)}<span>${p.repaired.length} / ${stops.length} repaired</span></div>
     <div class="shaft">${rows}</div>
-    <p>Repair once, ride free forever. Skipped floors give no crystals.</p>
-    <button class="full" id="camp-back">${active ? 'Resume floor ' + r.floor : 'Tool'} · ${tools[active ? r.tool : p.tool].name}${active ? '' : ' · Change'}</button>`,
-    'Mining camp', active)
+    <p>Repair once, ride free forever. Gear is required beyond each gate.</p>
+    <button class="full" id="camp-gear">Gate equipment</button>
+    <button class="full" id="camp-back">${!base.hidden ? 'Back to camp' : active ? 'Resume floor ' + r.floor : 'Tool'} · ${tools[active ? r.tool : p.tool].name}${active ? '' : ' · Change'}</button>`,
+    'Mining camp', active || !base.hidden)
   const shaft = get('.shaft')
   shaft.scrollTop = scroll
-  button('camp-back').onclick = active ? () => dialog.close() : vault
+  button('camp-gear').onclick = () => workshop('Gates')
+  button('camp-back').onclick = !base.hidden ? home : active ? () => dialog.close() : vault
   shaft.onclick = event => {
     const target = (event.target as Element).closest('button')
     if (!target) return
@@ -363,7 +510,7 @@ function camp(scroll = 0) {
       if (!repair(p, Number(target.dataset.repair))) return
       tone(330,494,660,988)
       save()
-      button('vault').innerHTML = gems(p.bank + (active ? r.haul : 0))
+      button('vault').innerHTML = gems(p.bank + (active && base.hidden ? r.haul : 0))
       camp(y)
       get(`[data-ride="${target.dataset.repair}"]`).closest('.station')?.classList.add('repaired')
       return
@@ -379,7 +526,7 @@ function camp(scroll = 0) {
 }
 
 function vault() {
-  const ended = ['won','lost'].includes(r.phase)
+  const ended = ['won','lost','idle'].includes(r.phase)
   panel('Starting tools', `
     <p>Bank ${gems(p.bank)} · Best win ${gems(p.best)}</p>
     <p>${ended ? 'Equip one tool for the next expedition.' : `This run holds ${r.haul} crystals. They bank on death or victory. Choose a tool for your next run.`}</p>
@@ -390,7 +537,7 @@ function vault() {
         ${icon(t.icon)}<span><h3>${t.name}</h3><p>${t.text}</p></span>
         ${!own ? gems(t.cost) : p.tool === id ? 'Equipped' : 'Equip'}</button>`
     }).join('')}
-    <button class="primary" id="done">${ended ? 'Choose starting floor' : 'Back to run'}</button>`, 'Crystal vault', !ended)
+    <button class="primary" id="done">${!base.hidden ? 'Back to camp' : ended ? 'Mining camp' : 'Back to run'}</button>`, 'Crystal vault', !ended && !!base.hidden)
   for (const id of Object.keys(tools) as Tool[]) {
     get(`[data-tool="${id}"]`).onclick = () => {
       if (!p.unlocked.includes(id)) {
@@ -401,11 +548,11 @@ function vault() {
       p.tool = id
       tone(520,780)
       save()
-      button('vault').innerHTML = gems(p.bank + (ended ? 0 : r.haul))
+      button('vault').innerHTML = gems(p.bank + (ended || !base.hidden ? 0 : r.haul))
       vault()
     }
   }
-  button('done').onclick = ended ? () => camp() : () => dialog.close()
+  button('done').onclick = ended || !base.hidden ? home : () => dialog.close()
 }
 
 button('vault').onclick = vault
@@ -413,6 +560,9 @@ button('help').onclick = () => panel('How to play', `
   <div class="guide">
     <h3>Dig every safe tile</h3><p>Each number counts mines in the eight surrounding tiles. Your opening is safe and every board can be solved by deduction.</p>
     <h3>Flag and chord</h3><p>Right-click or switch to Flag to mark a mine. Repeat to remove it. Blue flags come from powers. Click a number when adjacent flags and spent mines match it to dig the rest. Wrong flags can cost hearts.</p>
+    <h3>Watch your oxygen</h3><p>Each dig or chord uses one oxygen. Flags, cascades, scans and thinking are free. When short, a heart buys five oxygen automatically. Every board starts with a full tank.</p>
+    <h3>Survive the depths</h3><p>Hazards start on floor 11. From floor 30, guardians attack every 12 digs or chords, even on the last move. Sonar stops the first strike. Armour reduces each strike. Floor 30 has two stages.</p>
+    <h3>Upgrade between runs</h3><p>Use Upgrades to spend banked crystals. Every 20 floors through 160, a barrier requires permanent gear, even on elevator rides. Collect one core from each guardian on floors 60, 70, 80, 90 and 100.</p>
     <h3>Spend a heart?</h3><p>Survive your first unblocked blast each floor for ${gems(bounty(r))}. Blasts cost 1 heart, or 2 on floor 5 and every tenth floor. Spent mines stay on the board.</p>
     <h3>Build your run</h3><p>Draft six times in the first ten floors, then twice per ten floors while three choices remain. Some cards stack up to three times. Scan opens a random unflagged safe tile.</p>
     <h3>Ride the elevator</h3><p>Every tenth floor, defeat the guardian to reach a new stop up to floor 151. Keep descending or return with your haul. Tap the floor number to repair stops with banked crystals. Start from any repaired stop or the surface for free.</p>
@@ -421,21 +571,24 @@ button('help').onclick = () => panel('How to play', `
 button('build').onclick = () => panel('Your build', `
   <article>${icon(tools[r.tool].icon)}<div><small>Starting tool</small><h3>${tools[r.tool].name}</h3><p>${tools[r.tool].text}</p></div></article>
   ${[...new Set(r.owned)].map(c => cardView(c,false)).join('') || '<p>Clear floor 1 to choose your first power.</p>'}
+  <p>${r.revives} revives · ${r.rerolls} rerolls</p>
   <p>${r.chords} successful chords · ${r.paid ? 'Bounty collected' : 'Blast bounty ' + gems(bounty(r))}</p>
   ${r.owned.includes('insurance') ? `<p>Safety Net ${r.insured ? 'ready' : 'spent'}</p>` : ''}
   ${r.owned.includes('patch') ? `<p>Second Wind · ${r.survived % 3} / 3 blasts</p>` : ''}`)
 button('menu').onclick = () => {
   panel('Expedition', `
-    <p>Floor ${r.floor} · Haul ${gems(r.haul)}</p>
+    <p>Floor ${r.floor} · Haul ${gems(r.haul)} · Revives ${r.revives}</p>
     <p>${storage ? 'Progress saves automatically in this browser.' : 'Storage unavailable. Progress is temporary.'}</p>
     <button class="primary" id="resume">Resume</button>
+    <button class="full" id="upgrade">Permanent upgrades</button>
     <button class="full" id="gear">Starting tools</button>
-    <button class="full" id="camp">Elevator &amp; new expedition</button>
+    <button class="full" id="camp">Mining camp</button>
     <button id="dev-link">Developer settings</button>`)
   button('dev-link').onclick = developerSettings
   button('resume').onclick = () => dialog.close()
+  button('upgrade').onclick = () => workshop()
   button('gear').onclick = vault
-  button('camp').onclick = () => camp()
+  button('camp').onclick = home
 }
 
 function developerSettings() {
@@ -453,7 +606,7 @@ function developerSettings() {
     </fieldset>`).join('')
 
   panel('Developer settings', `
-    <p>Start a fresh test board. Sandbox changes stay in this tab and leave your campaign untouched.</p>
+    <p>Changes stay in this tab. A floor jump grants the gear and cores required to reach that floor.</p>
     <form id="settings">
       <div class="parameters">
         <label>Floor<input name="floor" type="number" min="1" max="999999" required value="${r.floor}"></label>
@@ -461,15 +614,27 @@ function developerSettings() {
         <label>Starting tool<select name="tool">${(Object.keys(tools) as Tool[]).map(id =>
           `<option value="${id}" ${id === r.tool ? 'selected' : ''}>${tools[id].name}</option>`).join('')}</select></label>
         <label>Health<select name="health"><option value="0">Full</option>
-          ${[1,2,3,4,5,6].map(n => `<option value="${n}">${n} / max</option>`).join('')}</select></label>
+          ${Array.from({ length: 18 }, (_,i) => i+1).map(n => `<option value="${n}">${n} / max</option>`).join('')}</select></label>
         <label>Crystals<input name="bank" type="number" min="0" max="99999" required value="${p.bank}"></label>
       </div>
       <div class="options">
         <label><input name="mines" type="checkbox" ${sandbox?.showMines ? 'checked' : ''}>Show mines</label>
-        <label><input name="stops" type="checkbox" ${p.repaired.length === stops.length ? 'checked' : ''}>Unlock all stops</label>
+        <label><input name="stops" type="checkbox" ${p.repaired.length === stops.length ? 'checked' : ''}>Repair all stops</label>
         <button id="boss" type="button">Next guardian</button>
         <button id="reroll" type="button">New seed</button>
       </div>
+      <details class="meta-test"><summary>Permanent upgrades &amp; hazards</summary>
+        <div class="parameters">
+          ${upgradeKeys.map(key => `<label>${upgrades[key].name}<input type="number" required name="level-${key}" min="0" max="${upgrades[key].max}" value="${p.meta.levels[key] ?? 0}"></label>`).join('')}
+          <label>Oxygen<input type="number" min="0" max="200" name="air" placeholder="Full"></label>
+          <label>Protection<select name="protection"><option value="">Current</option><option value="0">None</option><option value="1">Partial</option><option value="2">Immune</option></select></label>
+        </div>
+        <div class="options">
+          <label><input type="checkbox" name="gates">Open all gates</label>
+          <button type="button" id="max-meta">Max upgrades</button>
+          <button type="button" id="reset-meta">Reset upgrades</button>
+        </div>
+      </details>
       <div class="ranks">${groups}</div>
       <div class="options">
         <button type="button" id="clear-cards">Clear powers</button>
@@ -480,7 +645,7 @@ function developerSettings() {
         <button class="primary" type="submit">Start test floor</button>
       </div>
     </form>`, 'Sandbox')
-  if (r.phase !== 'play') {
+  if (base.hidden && r.phase !== 'play') {
     get('.close').onclick = result
     dialog.oncancel = event => { event.preventDefault(); result() }
   }
@@ -488,11 +653,24 @@ function developerSettings() {
   const floor = form.querySelector<HTMLInputElement>('[name=floor]')!
   button('boss').onclick = () => { floor.valueAsNumber = (Math.floor((floor.valueAsNumber || 1) / 10) + 1) * 10 }
   button('reroll').onclick = () => { form.querySelector<HTMLInputElement>('[name=seed]')!.valueAsNumber = seed() }
-  const selectors = form.querySelectorAll<HTMLSelectElement>('fieldset select')
+  const selectors = form.querySelectorAll<HTMLSelectElement>('.ranks select')
   const life = form.querySelector<HTMLSelectElement>('[name=life]')!
   const health = form.querySelector<HTMLSelectElement>('[name=health]')!
+  const vitality = form.querySelector<HTMLInputElement>('[name=level-health]')!
+  const protection = form.querySelector<HTMLSelectElement>('[name=protection]')!
+  const openGates = form.querySelector<HTMLInputElement>('[name=gates]')!
+  vitality.oninput = updateHealth
+  for (const id of ['max-meta','reset-meta']) {
+    button(id).onclick = () => {
+      const max = id === 'max-meta'
+      for (const input of form.querySelectorAll<HTMLInputElement>('[name^=level-]')) input.value = max ? input.max : '0'
+      protection.value = max ? '2' : '0'
+      openGates.checked = max
+      updateHealth()
+    }
+  }
   function updateHealth() {
-    const max = 3 + Number(life.value)
+    const max = 3 + Number(life.value) + Number(vitality.value)
     for (const option of health.options) option.disabled = Number(option.value) > max
     if (Number(health.value) > max) health.value = '0'
     health.options[0].text = `Full (${max})`
@@ -517,7 +695,11 @@ function developerSettings() {
   form.onsubmit = event => {
     event.preventDefault()
     const data = new FormData(form)
+    const meta = progression(openGates.checked ? Infinity : floor.valueAsNumber)
+    for (const key of upgradeKeys) meta.levels[key] = Number(data.get('level-' + key))
+    for (const h of hazards) meta.protection[h.from] = protection.value === '' ? p.meta.protection[h.from] : Number(protection.value)
     const settings = {
+      meta, air: data.get('air') === '' ? undefined : Number(data.get('air')),
       floor: floor.valueAsNumber, seed: Number(data.get('seed')), tool: data.get('tool') as Tool,
       health: Number(data.get('health')), bank: Number(data.get('bank')),
       allStops: data.has('stops'),
@@ -532,3 +714,9 @@ function developerSettings() {
 }
 button('dev-mode').onclick = developerSettings
 render(true)
+if (!sandbox && r.phase === 'play') home()
+
+function updateSound() {
+  button('sound').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="none" d="M1 7h4l6-5v16l-6-5H1z"/><path d="${p.muted ? 'M14 7l5 6m0-6-5 6' : 'M14 6q4 4 0 8m2-11q7 7 0 14'}"/></svg>`
+  button('sound').ariaLabel = button('sound').title = p.muted ? 'Enable sound' : 'Mute sound'
+}

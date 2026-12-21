@@ -14,7 +14,7 @@ body {
   min-height: 100svh;
   display: grid;
   place-items: center;
-  --tile: clamp(32px, min((100vw - 54px) / var(--cols), (100svh - clamp(310px, calc(158px + 19vh), 352px)) / var(--rows)), 65px);
+  --tile: clamp(32px, min((100vw - 54px) / var(--cols), (100svh - clamp(351px, calc(199px + 19vh), 393px)) / var(--rows)), 65px);
 }
 img, .scene { image-rendering: pixelated; user-select: none; pointer-events: none }
 .scene {
@@ -168,7 +168,7 @@ h1 i:last-child { transform: rotate(180deg) }
   box-shadow: 0 0 0 3px #100f21, 0 2px 0 4px #494564;
   border-radius: 4px;
   overflow: auto;
-  max-height: max(220px, 100svh - 305px);
+  max-height: max(220px, 100svh - 346px);
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #817ab1 #171529;
@@ -342,7 +342,7 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
   .scene img { display: block; width: 15%; left: 18%; bottom: 10.3% }
 }
 @media (max-width: 740px), (max-height: 690px) {
-  body { --tile: clamp(30px,min((100vw - 46px)/var(--cols), (100svh - 276px) / var(--rows)), 60px) }
+  body { --tile: clamp(30px,min((100vw - 46px)/var(--cols), (100svh - 315px) / var(--rows)), 60px) }
   header { padding: 12px 16px }
   nav { gap: 5px }
   nav button { min-width: 36px; height: 37px; font-size: 26px }
@@ -353,7 +353,7 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
   h1 { margin-bottom: 11px; font-size: 35px }
   .tools { gap: 5px; margin-top: 11px; font-size: 24px }
   .tools button { gap: 4px; height: 45px }
-  #board { max-height: max(215px,100svh - 278px) }
+  #board { max-height: max(215px,100svh - 317px) }
   .status { height: 46px; font-size: 26px; padding: 0 2px }
   .hearts { gap: 2px }
   .hearts img { width: min(4.9vw,22px) }
@@ -488,7 +488,7 @@ dialog:has(.shaft) { width: min(515px, 95vw); padding: 22px 24px }
 #zoom { font-size: 18px; padding: 3px 8px 6px; white-space: nowrap }
 .foot:has(#zoom:not([hidden])) .controls { display: none }
 #board.overview {
-  --tile: min((100vw - 54px) / var(--cols), max(180px, 100svh - 315px) / var(--rows));
+  --tile: min((100vw - 54px) / var(--cols), max(180px, 100svh - 360px) / var(--rows));
   margin: auto;
   width: calc(var(--tile) * var(--cols));
 }
@@ -562,4 +562,72 @@ dialog:has(#settings) { width: min(924px, 94vw) }
 }
 @media (max-width: 370px) {
   .sandbox #dev-mode::before { display: none }
+}
+
+body:has(#base:not([hidden])) :is(main,#menu,.scene img) { display:none }
+#base {
+  width: min(475px, 92vw);
+  text-align: center;
+  padding: 82px 0 24px;
+}
+#base .frame { padding-top: 15px }
+.landscape { display:block; width:100%; border-radius:5px; box-shadow:0 0 0 3px var(--ink) }
+#base #start { margin: 0; font-size: 32px }
+#base button img { width: .96em }
+.camp-stats, .camp-stats span, .tabs, #air, .stock, #goal {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.camp-stats { justify-content:space-between; font-size:23px; margin:15px 3px; color:#d5cdec }
+.camp-stats img { width:21px }
+.camp-stats span:nth-child(3), #air { color:#80eff9 }
+.camp-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:12px 0 }
+.camp-grid button { gap:8px; padding:10px 0 13px; font-size:26px }
+#goal { background:#191830; padding:12px; font-size:22px; color:var(--gold); width:100%; box-shadow:none }
+#goal > span:first-child { color:#c7bee0; margin-right:auto }
+#air { font-size:22px; height:40px; margin:-5px 0 8px; gap:12px }
+#air progress { appearance:none; border:none; height:10px; background:#131427; flex:1; min-width:0; border-radius:3px; overflow:hidden }
+#air progress::-webkit-progress-bar { background:#131427 }
+#air progress::-webkit-progress-value { background:var(--bar,#47d8e6) }
+#air progress::-moz-progress-bar { background:var(--bar,#47d8e6) }
+#air:has(.low) { --bar:#fe8468; color:var(--bar) }
+#workshop { padding:4px 12px 7px; color:var(--gold) }
+dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
+.tabs button { flex:1; font-size:23px; padding:6px 0 9px }
+.tabs [aria-pressed=true] { color:#8effef; background:#254254; box-shadow:inset 0 2px #527988 }
+.stock-list { max-height:clamp(170px,90svh - 310px,460px); overflow:auto; scrollbar-width:thin; scrollbar-color:#817ab1 #171529 }
+.stock { text-align:left; background:#18172f; border-radius:7px; padding:11px; gap:12px; margin-top:5px }
+.stock div { flex:1 }
+.stock h3 { font-size:24px }
+.stock p { margin:2px 0; font-size:14px }
+.stock button { padding:10px 12px 13px; min-width:80px }
+.stock button:disabled { filter:none; opacity:.55 }
+.stock small { color:#7fedc2 }
+.meta-test { padding:10px; background:#19172e; margin-bottom:12px; border-radius:8px }
+.meta-test summary { cursor:pointer; font:23px var(--pixel); color:var(--gold) }
+.meta-test .parameters { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)) }
+@media (max-width: 500px) {
+  #base .frame { padding:10px }
+  .camp-grid { gap:6px }
+  .camp-grid button { font-size:21px; gap:4px }
+  .camp-stats, #goal { font-size:18px; gap:5px }
+  #goal { padding:9px 5px }
+  .camp-stats span { gap:4px }
+  .camp-stats img { width:16px }
+  #base #start { font-size:27px }
+  #air { font-size:19px; height:35px; margin-bottom:9px }
+  dialog:has(.stock-list) { padding:18px 10px }
+  .tabs button { font-size:19px }
+  .stock { padding:8px; gap:8px }
+  .stock h3 { font-size:22px }
+  .stock button { min-width:60px; padding-inline:6px; font-size:21px }
+  .stock p { font-size:13px }
+  .stock img:not(.gems img) { width:20px }
+}
+#base #dev-link { background:#15132cdd; padding:5px 12px; color:#e4dcff }
+@media (max-width: 430px) {
+  #hint { line-height: 1 }
+  .eyebrow { flex-wrap:wrap }
+  .stock-list { max-height: max(175px, 90svh - 300px) }
 }
