@@ -334,10 +334,13 @@ function render(fresh = false, wait = 0) {
   meter.hidden = !strike
   if (strike) {
     const sonar = !r.strikes && r.owned.includes('pulse')
+    // Once the floor is over the countdown stops at nothing.
+    const left = r.phase === 'play' || r.phase === 'lost' && r.strikeIn < strike.interval ? r.strikeIn : 0
+    const beaten = r.phase !== 'play' && r.phase !== 'lost'
     meter.classList.toggle('low', r.strikeIn <= 3)
-    meter.innerHTML = `<span>Strike in <b>${r.strikeIn}</b></span>
-      <div class="pips" aria-hidden="true">${Array.from({ length: strike.interval }, (_, i) => `<i ${i < r.strikeIn ? 'class="on"' : ''}></i>`).join('')}</div>
-      <span class="harm">${sonar ? icon('scan') + 'Blocked' : `−${strike.damage}${icon('heart')}`}</span>`
+    meter.innerHTML = `<span>${beaten ? 'Defeated' : `Strike in <b>${left}</b>`}</span>
+      <div class="pips" aria-hidden="true">${Array.from({ length: strike.interval }, (_, i) => `<i ${i < left ? 'class="on"' : ''}></i>`).join('')}</div>
+      <span class="harm">${beaten ? '' : sonar ? icon('scan') + 'Blocked' : `−${strike.damage}${icon('heart')}`}</span>`
     meter.ariaLabel = `Guardian strikes in ${r.strikeIn} ${r.strikeIn === 1 ? 'dig' : 'digs'}. ${sonar ? 'Sonar blocks it' : `Costs ${hearts(strike.damage)}`}`
   }
   const active = instrumentsAt(r.floor).filter(t => p.meta.gear[t.floor] !== 3)
@@ -360,7 +363,7 @@ function render(fresh = false, wait = 0) {
   const newShapes = layout(r.floor).shapes && !layout(r.floor - 5).shapes
   get('#hint').innerHTML = !storage ? 'Storage unavailable · progress is temporary' :
     newShapes && !r.actions ? 'Marked numbers see further · Hold one to look' :
-    warnings.length ? warnings.join(' · ') :
+    warnings.length ? (boss ? `<span class="foe">${strike ? 'Shaft Guardian' : 'The Crusher'} ·</span>` : '') + warnings.join(' · ') :
     `<span class="controls"><span class="mouse"></span> Dig <span class="mouse right"></span> Flag <b>·</b></span>${tip}`
   if (r.phase === 'idle') home()
   else if (r.phase === 'play') return

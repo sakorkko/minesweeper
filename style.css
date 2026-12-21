@@ -275,6 +275,8 @@ h1 i:last-child { transform: rotate(180deg) }
   border-radius: 6px;
   background: #100e26b8;
 }
+
+.foe { display: none; color: #ffae83 }
 #hint b { color: #9486b7; margin: 0 4px }
 .controls { display: inline-flex; gap: 7px; align-items: center }
 .mouse { border: 2px solid; width: 13px; height: 18px; border-radius: 6px; position: relative }
@@ -365,6 +367,7 @@ dialog small { color: var(--accent,#8edffe); text-transform: uppercase; letter-s
 @media (max-aspect-ratio: 4/5) {
   h1 i { display: none }
   .boss h1 { opacity: 0 }
+  .foe { display: inline }
 }
 @media (max-width: 740px), (max-height: 690px) {
   body { --tile: min((100vw - 42px) / var(--cols), clamp(34px, (100svh - var(--meter, 0px) - 344px) / var(--rows), 60px)) }

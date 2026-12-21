@@ -22,34 +22,44 @@ const wide = {
   src: 'hollow', width: 544, height: 306, split: 306,
   lamps: [[72, 121], [474, 108]], glints: [[29, 179], [6, 188], [97, 186], [34, 235], [107, 262], [144, 268], [532, 172], [492, 252], [466, 178], [412, 273]],
   ledges: [[0, 115, 204], [48, 137, 227], [0, 80, 265], [424, 500, 228], [500, 544, 217]], drips: [[90, 227], [128, 227], [430, 228], [452, 262]],
-  falls: [[121, 227], [420, 306]], eyes: [[150, 150], [122, 60], [396, 78], [418, 140]],
-  orb: [138, 138, 25], limbs: [[24, 306, 150], [128, 306, 105], [424, 306, 125], [516, 306, 165]],
+  falls: [147, 414], eaves: [[0, 80, 101], [468, 544, 87]], eyes: [[150, 150], [122, 60], [396, 78], [418, 140]],
+  orb: [138, 138, 25], limbs: [[24, 306, 150], [128, 306, 105], [424, 306, 125], [516, 306, 165]], boulders: [[104, 82, 11], [168, 70, 8], [172, 206, 13], [392, 96, 12], [426, 52, 8], [404, 214, 10]],
   props: {
     dust: [['crate', 12, 192], ['crate', 0, 216], ['crate', 25, 217], ['barrel', 49, 219], ['crate', 3, 269], ['prop', 118, 229],
       ['crate', 513, 196], ['crate', 498, 220], ['crate', 523, 221], ['barrel', 484, 229], ['prop', 424, 230]],
     drips: [['tall', 2, 217], ['small', 94, 205], ['small', 40, 268], ['tall', 497, 220], ['small', 425, 230]],
+    embers: [['basalt', 2, 284], ['basalt', 466, 290], ['basalt', 0, 222], ['basalt', 506, 222]],
   },
+  gaps: [[70, 212, 15, 14, 48, 212], [82, 212, 15, 14, 109, 212], [410, 213, 15, 14, 429, 213]],
+  broken: [[118, 98, 146], [418, 382, 424]],
 } satisfies Scene
 const tall = {
   src: 'shaft', width: 208, height: 450, split: 250,
   lamps: [[30, 65], [169, 54]], glints: [[49, 364], [25, 381], [180, 378], [125, 411], [205, 420], [16, 424]],
   ledges: [[0, 131, 397], [132, 208, 402]], drips: [[75, 397], [132, 402], [100, 397]],
-  falls: [[9, 397], [201, 402]], eyes: [[88, 40], [128, 30], [70, 385], [146, 388]],
-  orb: [100, 40, 17], limbs: [[14, 450, 62], [62, 450, 40], [150, 450, 46], [196, 450, 70], [78, 0, -44], [132, 0, -30]],
+  falls: [8, 200], eaves: [[0, 38, 44], [163, 208, 33]], eyes: [[88, 40], [128, 30], [70, 385], [146, 388]],
+  orb: [100, 40, 17], limbs: [[14, 450, 62], [62, 450, 40], [150, 450, 46], [196, 450, 70], [78, 0, -44], [132, 0, -30]], boulders: [[62, 30, 6], [142, 34, 7]],
   props: {
     dust: [['crate', 110, 445], ['barrel', 137, 446], ['crate', 2, 448], ['crate', 186, 449]],
     drips: [['small', 112, 449], ['small', 4, 450], ['tall', 172, 460]],
+    embers: [['basalt', 100, 452], ['basalt', -8, 456]],
   },
+  gaps: [], broken: [],
 } satisfies Scene
 // Everything below `split` hangs from the bottom edge, so a shorter phone loses only the wall behind the board.
 type Scene = {
   src: string, width: number, height: number, split: number,
   lamps: Point[], glints: Point[], drips: Point[], eyes: Point[], ledges: [from: number, to: number, y: number][],
-  falls: [x: number, floor: number][], orb: [x: number, y: number, r: number], limbs: [x: number, y: number, reach: number][],
+  falls: number[], eaves: [from: number, to: number, y: number][], orb: [x: number, y: number, r: number], limbs: [x: number, y: number, reach: number][], boulders: [x: number, y: number, size: number][],
   props: Partial<Record<Weather, [name: keyof typeof props, x: number, floor: number][]>>,
+  // In the deep regions, wall copied over the mushrooms and the stretches of bridge that have fallen.
+  gaps: [sx: number, sy: number, w: number, h: number, x: number, y: number][], broken: [middle: number, from: number, to: number][],
 }
 
-const props = { crate: [0, 0, 26, 24], barrel: [28, 0, 16, 20], prop: [50, 0, 20, 46], tall: [70, 0, 48, 62], small: [120, 0, 26, 30] } as const
+const props = { crate: [0, 0, 26, 24], barrel: [28, 0, 16, 20], prop: [50, 0, 20, 46], tall: [70, 0, 48, 62], small: [120, 0, 26, 30], basalt: [150, 0, 46, 46], rock: [198, 0, 34, 28], shard: [234, 0, 20, 17] } as const
+
+// How high the bridge's planks lie at `x`.
+const deck = (x: number, middle: number) => Math.round(185 - ((x - middle) / 70) ** 2 * 13)
 
 const image = (name: string) => Object.assign(new Image(), { src: `./assets/${name}.png` })
 const bat = [['#...#', '##.##', '.###.'], ['.....', '.###.', '##.##']]
@@ -60,7 +70,7 @@ function sprite(ctx: CanvasRenderingContext2D, rows: string[], x: number, y: num
   for (const [j, row] of rows.entries()) for (const [i, c] of [...row].entries()) if (c === '#') ctx.fillRect(x + i, y + j, 1, 1)
 }
 
-function recolour(data: Uint8ClampedArray, { hues, sat, light }: Look) {
+function recolour({ data, width }: ImageData, { hues, sat, light }: Look, lamps: Point[]) {
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255]
     const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2
@@ -68,9 +78,12 @@ function recolour(data: Uint8ClampedArray, { hues, sat, light }: Look) {
     const h = 60 * (max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) % 360
     if (h < 140) continue
     const [cyan, purple, pink] = hues
-    // Past pink lies the lamp glow, which turns plain orange.
-    const hue = h > 304 ? 20 : h < 252 ? cyan + (purple - cyan) * Math.max(0, (h - 190) / 62) : purple + (pink - purple) * Math.min(1, (h - 252) / 43)
-    const s = Math.min(1, d / (1 - Math.abs(2 * l - 1)) * (h > 304 ? .8 : sat)), l2 = Math.min(.97, l * light)
+    const [x, y] = [i / 4 % width, i / 4 / width | 0]
+    // The halo painted around a lamp becomes plain wall. The lamps bring their own light. Other pink-reds belong to flames and wood.
+    const near = h > 252 && h < 348 ? Math.max(0, ...lamps.map(lamp => 1 - Math.hypot(lamp[0] - x, lamp[1] - y) / 40)) : 0
+    const flame = !near && h > 304
+    const hue = flame ? 20 : near ? purple : h < 252 ? cyan + (purple - cyan) * Math.max(0, (h - 190) / 62) : purple + (pink - purple) * Math.min(1, (h - 252) / 43)
+    const s = (1 - near * .35) * Math.min(1, d / (1 - Math.abs(2 * l - 1)) * (flame ? .7 : sat)), l2 = Math.min(.97, l * light * (1 - near * .6))
     const a = s * Math.min(l2, 1 - l2)
     for (const [k, n] of [0, 8, 4].entries()) {
       const p = (n + hue / 30) % 12
@@ -99,6 +112,7 @@ export function createCave(canvas: HTMLCanvasElement) {
   let recoil = 0
   // Bridges, beams and other dark shapes that distant things pass behind.
   let front = new Uint8Array()
+  let falls: { x: number, cut: HTMLCanvasElement }[] = []
   // Frames since the boss was beaten.
   let fallen: number | undefined
   let motes: { x: number, y: number, speed: number, phase: number }[] = []
@@ -120,8 +134,24 @@ export function createCave(canvas: HTMLCanvasElement) {
     if (rest) pen.drawImage(source, 0, scene.split, scene.width, rest, 0, canvas.height - rest, scene.width, rest)
     if (depth || boss) {
       const pixels = pen.getImageData(0, 0, still.width, still.height)
-      recolour(pixels.data, boss ? { ...look, light: look.light * .7 } : look)
+      recolour(pixels, boss ? { ...look, light: look.light * .7 } : look, scene.lamps.map(at))
       pen.putImageData(pixels, 0, 0)
+    }
+    if (depth > 3) {
+      for (const [sx, sy, w, h, x, y] of scene.gaps) pen.drawImage(still, sx + left, sy, w, h, x + left, y, w, h)
+      for (const [middle, from, to] of scene.broken) {
+        for (let x = from; x < to; x++) {
+          // The wall is all upright streaks, so each column closes over the gap from above and below.
+          const top = deck(x, middle) - 14, bottom = top + 21
+          for (let y = top; y < bottom; y++) pen.drawImage(still, x + left, y < top + 10 + x * 7 % 5 ? top - 1 : bottom, 1, 1, x + left, y, 1, 1)
+        }
+        pen.fillStyle = '#1c1220'
+        for (const [x, way] of [[from, 1], [to - 1, -1]]) for (let k = 0; k < 13; k++) {
+          // Torn ropes and the last planks hang from both ends.
+          pen.fillRect(x + left + way * Math.round(4 - (k - 13) ** 2 / 42), deck(x, middle) + k, k % 4 ? 1 : 3, 1)
+          if (k < 7) pen.fillRect(x + left + way * (k >> 2), deck(x, middle) - 10 + k, 1, 1)
+        }
+      }
     }
     const flat = pen.getImageData(0, 0, still.width, still.height).data
     front = new Uint8Array(still.width * still.height).map((_, i) => Number(flat[i * 4] + flat[i * 4 + 1] + flat[i * 4 + 2] < 110))
@@ -130,7 +160,25 @@ export function createCave(canvas: HTMLCanvasElement) {
       const [px, py] = at([x, floor])
       pen.drawImage(art.props, sx, sy, w, h, px, py - h, w, h)
     }
-    if (look.weather === 'sparks') paintOrb(pen)
+    falls = look.weather === 'embers' ? (boss && scene === wide ? scene.falls.slice(0, 1) : scene.falls).map(x => paintFall(pen, x)) : []
+    if (look.weather === 'sparks') {
+      paintOrb(pen)
+      for (let x = 0; x < still.width; x++) {
+        // Glowing teeth of rock instead of moss.
+        let y = still.height - 1
+        while (front[y * still.width + x]) y--
+        pen.fillStyle = x % 5 < 2 ? '#ffb45a' : '#c8452f'
+        pen.fillRect(x, y + 1, 1, 1)
+      }
+    }
+    if (look.weather === 'snow') for (const [from, to, y] of scene.eaves) for (let x = from; x < to; x++) {
+      const [px, py] = at([x, y])
+      const drop = Math.max(0, 11 - Math.abs(x * 7 % 13 - 6) * 3) + (x * 5 % 3)
+      pen.fillStyle = '#d8f3ff'
+      pen.fillRect(px, py, 1, drop)
+      pen.fillStyle = '#8fc6e6'
+      pen.fillRect(px, py + drop, 1, 1)
+    }
     if (look.weather === 'snow') for (const [from, to, y] of scene.ledges) for (let x = from; x < to; x++) {
       // The ledge is the brightest row nearby. Crystals in front of it stay bare.
       const [px, near] = at([x, y - 6])
@@ -163,18 +211,51 @@ export function createCave(canvas: HTMLCanvasElement) {
     }
   }
 
+  // Lava runs behind the scenery: a glowing bed painted once, with a tile of streaks scrolling through a cut-out.
+  function paintFall(pen: CanvasRenderingContext2D, x: number) {
+    const cut = document.createElement('canvas')
+    cut.width = 24
+    cut.height = canvas.height
+    const cutter = cut.getContext('2d')!
+    for (let y = 6; y < canvas.height; y++) {
+      const wide = Math.min(y - 6 >> 2, 3 + Math.round(Math.sin(y / 23 + x) + Math.sin(y / 9) * .6 + y / canvas.height * 2))
+      const middle = 12 + Math.round(Math.sin(y / 37 + x) * 2)
+      for (let k = -wide - 9; k <= wide + 9; k++) {
+        if (front[y * canvas.width + x + left - 12 + middle + k]) continue
+        const off = Math.abs(k) - wide
+        pen.fillStyle = off > 1 ? `rgba(255,96,30,${.3 - off * .03})` : '#7c2414'
+        if (off < 4 || (k + y & 1)) pen.fillRect(x + left - 12 + middle + k, y, 1, 1)
+        if (off <= 0) cutter.fillRect(middle + k, y, 1, 1)
+      }
+    }
+    return { x: x + left - 12, cut }
+  }
+  const streaks = document.createElement('canvas')
+  streaks.width = 24
+  streaks.height = 80
+  const flow = document.createElement('canvas')
+  for (let y = 0, pen = streaks.getContext('2d')!; y < 80; y++) for (let x = 0; x < 24; x++) {
+    const turn = y / 80 * Math.PI * 2
+    const heat = Math.sin(turn + x * 2.1) + Math.sin(turn * 2 + x * 4.7) * .6 - Math.abs(x - 12) * .13
+    pen.fillStyle = heat > .95 ? '#ffd873' : heat > .3 ? '#ff9632' : heat > -.7 ? '#e05a20' : '#b53c1a'
+    pen.fillRect(x, y, 1, 1)
+  }
   function drawLavaFalls() {
-    const falls = boss && scene === wide ? scene.falls.slice(0, 1) : scene.falls
-    for (const [x, floor] of falls) for (let y = 0, end = at([x, floor])[1]; y < end; y++) {
-      const wide = 1 + Math.min(2, y / 60 | 0) + (y + x >> 5) % 2
-      const middle = x + left + Math.round(Math.sin(y / 37 + x) * 2)
-      const flow = (y - tick * 3 + 9999) % 37
-      for (let k = -wide - 6; k <= wide + 6; k++) {
-        if (front[y * canvas.width + middle + k]) continue
-        const off = Math.abs(k)
-        if (off > wide) {
-          if (off < wide + 3 || (k + y & 1)) dot(middle + k, y, `rgba(255,96,30,${.34 - (off - wide) * .045})`)
-        } else dot(middle + k, y, off === wide ? '#7c2414' : off < 2 && flow > 4 && flow < 19 ? '#e88a34' : '#b53c1a')
+    const pen = flow.getContext('2d')!
+    flow.width = 24
+    flow.height = canvas.height
+    for (const [n, { x, cut }] of falls.entries()) {
+      pen.globalCompositeOperation = 'copy'
+      pen.drawImage(cut, 0, 0)
+      pen.globalCompositeOperation = 'source-in'
+      pen.fillStyle = pen.createPattern(streaks, 'repeat')!
+      pen.translate(0, tick * 3 % 80)
+      pen.fillRect(0, -80, 24, canvas.height + 80)
+      pen.resetTransform()
+      ctx.drawImage(flow, x, 0)
+      for (let k = 0; k < 7; k++) {
+        const age = (tick + k * 3 + n) % 8
+        dot(x + 12 + (k - 3) * (1 + age * .5), canvas.height - 9 - age * (5 - Math.abs(k - 3)) * .5 + age * age * .3, age < 4 ? '#ffe08a' : '#ff9632', age < 3 ? 2 : 1)
       }
     }
   }
@@ -202,8 +283,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     const walk = tick % 900
     if (scene === wide && depth < 4 && walk < 480) {
       const x = 40 + walk
-      const middle = x < 272 ? 118 : 418
-      const y = Math.round(185 - ((x - middle) / 70) ** 2 * 13)
+      const y = deck(x, x < 272 ? 118 : 418)
       const step = tick >> 1 & 1
       if (x < 176 || x > 356) {
         dot(x + left, y - 7, '#120d24', 3, 5)
@@ -241,8 +321,8 @@ export function createCave(canvas: HTMLCanvasElement) {
     for (const [k, lamp] of scene.lamps.entries()) {
       const [x, y] = at(lamp)
       const flicker = Math.sin(tick * .9 + k * 2) + Math.sin(tick * .37 + k)
-      for (const [size, alpha] of [[17, .05], [11, .08], [6, .14]]) {
-        ctx.fillStyle = `rgba(255,150,60,${alpha + flicker * .02})`
+      for (const [size, alpha] of [[31, .045], [24, .06], [17, .08], [11, .1], [6, .14]]) {
+        ctx.fillStyle = `rgba(255,140,52,${alpha + flicker * .02})`
         const r = size + Math.round(flicker)
         for (let j = -r; j <= r; j++) {
           const w = Math.round(Math.sqrt(r * r - j * j))
@@ -287,7 +367,7 @@ export function createCave(canvas: HTMLCanvasElement) {
       if (fall < 15) dot(x, y, '#b6fff0', 1, 3)
       else if (fall < 19) for (const way of [-1, 1]) dot(x + way * (fall - 13), floor - (fall < 17 ? 3 : 1), '#b6fff0')
     }
-    if (weather === 'dust') for (const [k, [x]] of scene.falls.entries()) {
+    if (weather === 'dust') for (const [k, x] of scene.falls.entries()) {
       // A pinch of the ceiling lets go now and then.
       const fall = (tick + k * 50) % 110
       if (fall < 40) for (let n = 0; n < 9; n++) dot(x + left + (n * 7) % 5 - 2, fall * 3 - n * 5, n % 2 ? '#d8b67c' : '#8a6a48')
@@ -309,11 +389,14 @@ export function createCave(canvas: HTMLCanvasElement) {
         ctx.fillStyle = `rgba(255,150,70,${.04 + beat * .1})`
         ctx.fillRect(ox + left - span, oy + j, span * 2, 1)
       }
-      for (let k = 0; k < 5; k++) {
-        ctx.fillStyle = `rgba(255,190,90,${.05 + beat * .07})`
-        ctx.fillRect(0, h - (k + 1) * (9 + Math.round(beat * 5)), w, h)
-      }
       ctx.globalCompositeOperation = 'source-over'
+      // Broken rock floats around it, lit from below.
+      for (const [k, [bx, by, size]] of scene.boulders.entries()) {
+        const y = by + Math.round(Math.sin(tick / 13 + k * 2) * 3)
+        const [sx, sy, w, h] = props[size > 9 ? 'rock' : 'shard']
+        ctx.drawImage(art.props, sx, sy, w, h, bx + left - (w >> 1), y, w, h)
+        for (let n = 0; n < 3; n++) dot(bx + left - 5 + n * 5, y + h + (tick + n * 5 + k * 3) % 13, beat > .3 ? '#ffb45a' : '#c8452f')
+      }
     }
     if (weather === 'spores' || weather === 'ash') for (const [k, spot] of scene.eyes.entries()) {
       // Something watches from the dark and blinks.
@@ -366,28 +449,37 @@ export function createCave(canvas: HTMLCanvasElement) {
 
   // The head waits beside the frame, or above it on a phone. Its eyes heat up as the strike comes closer.
   function drawBoss() {
-    if (!boss || fallen !== undefined && fallen > 26) return
+    if (!boss || fallen !== undefined && fallen > 28) return
     const frame = document.querySelector('.frame')!.getBoundingClientRect()
     const sx = canvas.width / innerWidth
     const x = Math.round(scene === tall ? canvas.width / 2 - 60 : Math.min(frame.right * sx - 6, canvas.width - 116))
-    const y = scene === tall ? Math.round(frame.top * canvas.height / innerHeight) - 57 : 84
+    const y = scene === tall ? Math.round(frame.top * canvas.height / innerHeight) - 62 : 84
     // It rears back, then throws its weight behind the fist.
     const lunge = blow === undefined ? tick % 40 < 20 ? 0 : 1 : [-3, -6, -7, 6, 8, 7, 5, 3, 1][blow] ?? 0
     if (blow !== undefined && ++blow > 9) blow = undefined
-    const shake = recoil && (recoil-- % 2 ? 4 : -1)
+    // Pushed back, it reels away with its eyes shut for a moment.
+    const shake = Math.min(recoil, 6)
     const heat = blow === undefined ? threat : 3
+    if (recoil) recoil--
     if (fallen !== undefined) {
       fallen++
       for (let k = 0; k < 128; k++) {
         const [px, py] = [k % 8 * 15, Math.floor(k / 8) * 15]
-        const t = Math.max(0, fallen - 5 - (k * 7) % 9 - (k >> 4))
-        ctx.drawImage(art.guardian, px, py, 15, 15, x + px + Math.round((px - 52) * t * .05) + (fallen < 6 ? tick % 2 * 2 : 0), y + py - (py > 72 ? 11 : 0) + Math.round(t * t * .55), 15, 15)
+        const t = Math.max(0, fallen - 7 - (k * 7) % 9 - (k >> 4))
+        ctx.drawImage(art.guardian, px, py, 15, 15, x + px + Math.round((px - 52) * t * .05) + (fallen < 9 ? tick % 2 * 2 : 0), y + py - (py > 72 ? 11 : 0) + Math.round(t * t * .55), 15, 15)
+      }
+      // Light breaks out through the head first.
+      if (fallen < 11) for (let n = 0; n < 7; n++) for (let k = 0; k < fallen * 7; k++) {
+        const angle = n * .9 + .3
+        const [px, py] = [60 + Math.cos(angle) * k + Math.sin(k / 3 + n * 2) * 3, 42 + Math.sin(angle) * k * .6 + Math.cos(k / 4 + n) * 2]
+        if (px > 18 && px < 102 && py > 18 && py < (scene === tall ? 62 : 120)) dot(x + px + tick % 2 * 2, y + py, k > fallen * 7 - 9 ? '#fff3b0' : '#ff9a4a', k % 5 ? 1 : 2, 1)
       }
       return
     }
     ctx.drawImage(art.guardian, 0, 73, 120, 171, x + (shake >> 1), y + 62 + (lunge >> 1), 120, 171)
-    ctx.drawImage(art.guardian, 0, 0, 120, 72, x + shake, y + lunge, 120, 72)
-    if (tick % 73 < 2 && heat < 3) return
+    ctx.drawImage(art.guardian, 0, 0, 120, 72, x + shake, y + lunge - (shake >> 1), 120, 72)
+    if (recoil) for (let k = 0; k < 6; k++) dot(x + 20 + k * 16 + shake, y + 60 + (9 - recoil) ** 2 * .7 + k * 5 % 9, '#605a8a', 2 + k % 2)
+    if (recoil > 5 || tick % 73 < 2 && heat < 3) return
     const [glow, hot] = [['#7a2c22', '#c4532f'], ['#c4532f', '#ff9a4a'], ['#ff7a35', '#ffd070'], ['#ffb04a', '#fffbe0']][heat]
     const throb = heat > 1 && tick % 8 < 4 ? 1 : 0
     for (const [from, way] of [[30, 1], [89, -1]]) for (let k = 0; k < 19; k++) {
@@ -416,19 +508,15 @@ export function createCave(canvas: HTMLCanvasElement) {
     drawBats()
   }
 
-  let last = 0
-  function loop(now: number) {
-    requestAnimationFrame(loop)
-    if (now - last < 80 || calm.matches) return
-    last = now
-    tick++
-    draw()
-  }
   const refresh = () => { paint(); draw() }
   addEventListener('resize', refresh)
   void Promise.all(Object.values(art).map(img => img.decode())).then(() => {
     refresh()
-    requestAnimationFrame(loop)
+    setInterval(() => {
+      if (document.hidden || calm.matches) return
+      tick++
+      draw()
+    }, 80)
   })
 
   return {
@@ -445,7 +533,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     },
     miner(name: 'flinch' | 'cheer' | 'fall') { pose = { name, age: 0 } },
     strike() { blow = 0 },
-    recoil() { recoil = 6 },
+    recoil() { recoil = 9 },
     descend() {
       if (!calm.matches) canvas.animate([{ transform: 'scale(1.16) translateY(7%)' }, { transform: 'none' }], { duration: 640, easing: 'steps(10)' })
     },

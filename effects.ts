@@ -3,6 +3,7 @@
 type Draw = (age: number) => void
 type Spot = { x: number, y: number }
 const rocks = ['#a4acd7', '#696fa0', '#535784', '#42456e']
+const hide = ['#8682b2', '#443e68', '#2f2a4e', '#1a1730']
 const flap = [
   ['#.........#', '##..#.#..##', '###.###.###', '.#########.', '...#####...'],
   ['....#.#....', '.##.###.##.', '###########', '##..###..##', '#....#....#'],
@@ -16,6 +17,7 @@ export function createEffects(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   const gem = image('gem')
   const stone = image('guardian')
+  const shield = image('shield')
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   let running: { from: number, until: number, draw: Draw }[] = []
   let size = 3
@@ -56,8 +58,8 @@ export function createEffects(canvas: HTMLCanvasElement) {
     return { x: (r.left + r.width / 2) / size, y: (r.top + r.height / 2) / size, width: r.width / size }
   }
   // A lump with its corners knocked off, lit from above.
-  function boulder(x: number, y: number, w: number, n: number) {
-    const [lit, face, , dark] = n % 2 ? rocks : [rocks[1], rocks[2], '', rocks[3]]
+  function boulder(x: number, y: number, w: number, n: number, colors = rocks) {
+    const [lit, face, , dark] = n % 2 ? colors : [colors[1], colors[2], '', colors[3]]
     box(x + 1, y, w - 2, w, dark)
     box(x, y + 1, w, w - 2, dark)
     box(x + 1, y + 1, w - 2, w - 3, face)
@@ -104,12 +106,22 @@ export function createEffects(canvas: HTMLCanvasElement) {
       const c = middle(tile)
       const w = c.width
       play(520, age => {
-        const r = w * (age < 70 ? 1.25 : .98)
-        if (age < 260) disc(c, Math.min(w * .8, age / 9), age < 130 ? '#fff3b0' : '#ff9a4a')
-        if (age < 380) {
-          disc(c, r, age < 140 ? '#eaffff' : '#59dff2', r - 2)
-          box(c.x - r * .6, c.y - r * .55, 3, 2, '#ffffff')
+        const r = w * (age < 70 ? 1.35 : 1.1)
+        // Fire flattened along the inside of the dome.
+        if (age < 300) for (let n = 0; n < 9; n++) {
+          const out = Math.min(r - w * .3, age / 7)
+          disc({ x: c.x + Math.cos(n * .7) * out, y: c.y + Math.sin(n * .7) * out }, w * (.34 - age / 1300), n % 3 ? age < 150 ? '#ffd35a' : '#ff9a3c' : '#e8542a')
         }
+        if (age > 380) return
+        disc(c, r, '#2f8fc4', r - 3)
+        disc(c, r - 1, age < 140 ? '#eaffff' : '#59dff2', r - 2)
+        // Facets, then cracks where the dome gives way.
+        for (let n = 0; n < 6; n++) {
+          const angle = n * Math.PI / 3 + .3
+          for (let k = r * .55; k < r; k++) box(c.x + Math.cos(angle) * k, c.y + Math.sin(angle) * k, 1, 1, '#8fefff')
+          if (age > 240) for (let k = 0; k < r * Math.min(1, (age - 240) / 90); k++) box(c.x + Math.cos(angle + .5) * k + Math.sin(k) * 1.4, c.y + Math.sin(angle + .5) * k, 1, 1, '#ffffff')
+        }
+        ctx.drawImage(shield, Math.round(c.x - 7), Math.round(c.y - r - 18 - Math.min(4, age / 30)), 14, 15)
       })
       chips(c, 16, ['#59dff2', '#b8fbff', '#2f8fc4'], .8, 340)
     },
@@ -132,13 +144,14 @@ export function createEffects(canvas: HTMLCanvasElement) {
     strike(board: Element, frame: Element, blocked: boolean) {
       const c = middle(board)
       const rest = c.y - 6
-      // It swings in from the guardian: beside the board, or above it on a phone.
-      const from = innerWidth > innerHeight * .8 ? { x: c.x + c.width * .95, y: c.y - 30 } : { x: c.x, y: -40 }
+      // It swings in from the guardian beside the board, or around the edge of a phone.
+      const beside = innerWidth > innerHeight * .8
+      const from = { x: (frame.getBoundingClientRect().right + 30) / size, y: c.y + (beside ? 6 : -38) }
       play(890, time => {
         const t = Math.min(1, time / 260)
         const back = Math.max(0, time - 560) / 330
         const x = from.x + (c.x - from.x) * (t * t - back * back)
-        const y = from.y + (rest - from.y) * (t * t - back * back) - Math.sin(t * Math.PI) * 24
+        const y = from.y + (rest - from.y) * (t * t - back * back) - (beside ? Math.sin(t * Math.PI) * 24 : 0)
         const age = time - 130
         if (age > 130 && age < 640) for (let n = 0; n < 9; n++) {
           const angle = n * .7 + .2
@@ -148,6 +161,16 @@ export function createEffects(canvas: HTMLCanvasElement) {
         if (age > 130 && age < 380) {
           const r = ease((age - 130) / 250) * 40
           disc({ x: c.x, y: c.y + 14 }, r, blocked ? '#59dff2' : '#ffae6a', r - Math.max(1, 4 - age / 95))
+        }
+        // The arm, cut from the same rock as the body, thicker toward the shoulder.
+        const long = Math.max(1, Math.round(from.x - x))
+        const slope = (from.y - y) / long
+        for (let k = 0; k < long; k++) {
+          const w = Math.round((20 + k / 8) * Math.hypot(1, slope))
+          const [ax, ay] = [Math.round(x) + k, Math.round(y - 8 + slope * k - w / 2)]
+          box(ax, ay - 1, 1, w + 2, '#120f24')
+          ctx.drawImage(stone, 24 + k % 76, 112, 1, w, ax, ay, 1, w)
+          box(ax, ay, 1, 1, hide[0])
         }
         ctx.drawImage(stone, 120, 0, 40, 46, Math.round(x - 20), Math.round(y - 22), 40, 46)
       })
@@ -192,8 +215,9 @@ export function createEffects(canvas: HTMLCanvasElement) {
       }
       flash(vault, [{ filter: 'brightness(1.9)', scale: 1.08 }, { filter: 'none', scale: 1 }], 260, delay + 600)
     },
-    // What is left of the guardian tumbles past the frame.
+    // On a phone, what is left of the guardian tumbles past the frame.
     rubble(frame: Element) {
+      if (innerWidth > innerHeight * .8) return
       const r = frame.getBoundingClientRect()
       play(1300, age => {
         for (let n = 0; n < 18; n++) {
@@ -202,9 +226,9 @@ export function createEffects(canvas: HTMLCanvasElement) {
           const w = 4 + n % 4 * 2
           const side = n % 2 ? 1 : -1
           const x = (r.left + r.width / 2 + side * r.width * Math.min(.5, spread(n + 3, .1, .3) + t * .5)) / size
-          boulder(x, r.top / size - 14 - Math.sin(Math.min(1, t * 3) * Math.PI) * 9 + (x * size < r.left + 14 || x * size > r.right - 14 ? 420 * (t - .3) ** 2 : 0), w, n)
+          boulder(x, r.top / size - 14 - Math.sin(Math.min(1, t * 3) * Math.PI) * 9 + (x * size < r.left + 14 || x * size > r.right - 14 ? 420 * (t - .3) ** 2 : 0), w, n, hide)
         }
-      }, 560)
+      }, 720)
     },
     // Rocks come down over everything.
     collapse(length: number) {
