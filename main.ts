@@ -218,7 +218,7 @@ function tile(i: number) {
     cell.className = 'open partial tool' + clue.tool
     cell.textContent = clue.text
     cell.title = clue.label
-  } else if (open) cell.innerHTML = exposed ? icon('mine') : n ? String(n) : ''
+  } else if (open) cell.innerHTML = exposed ? icon('burst') : n ? String(n) : ''
   else if (state !== 'closed') cell.innerHTML = icon(state)
   else if (sandbox?.showMines && n === mine) {
     cell.innerHTML = icon('mine')
@@ -425,8 +425,7 @@ function act(i: number, asFlag: boolean) {
   if (struck) {
     save()
     ignorePresses(effects.impact)
-    cave.strike()
-    effects.strike(board, get('.frame'), hit === 'Sonar blocked the strike')
+    effects.strike(board, get('.frame'), hit === 'Sonar blocked the strike', cave.strike())
     setTimeout(show, effects.impact)
   } else show()
 
@@ -436,7 +435,7 @@ function act(i: number, asFlag: boolean) {
       else if (hit === 'Blast blocked') sound('blast',1.3,0.45)
       else sound(hit === 'Mine hit' ? 'blast' : 'rumble')
       const gain = over ? 0 : r.haul - haul
-      notify([hit, r.hp < hp && `−${hp - r.hp} HP`, gain && `+${gain} ${gain === 1 ? 'crystal' : 'crystals'}`].filter(Boolean).join(' · '))
+      notify([hit, r.hp < hp && `−${over && struck ? attack(p)!.damage : hp - r.hp} HP`, gain && `+${gain} ${gain === 1 ? 'crystal' : 'crystals'}`].filter(Boolean).join(' · '))
     } else if (over) sound('reward')
     else if (r.chords > chords) {
       sound('dig',0.79)
@@ -465,7 +464,10 @@ function act(i: number, asFlag: boolean) {
         count.textContent = String(start + landed)
         if (landed === pushed) cave.recoil()
       })
-    } else if (opened.length >= 18) effects.bats(board.children[i])
+    } else if (opened.length >= 18) {
+      effects.bats(board.children[i])
+      cave.flare()
+    }
   }
 }
 

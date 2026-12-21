@@ -28,9 +28,9 @@ const wide = {
     dust: [['crate', 12, 192], ['crate', 0, 216], ['crate', 25, 217], ['barrel', 49, 219], ['crate', 3, 269], ['prop', 118, 229],
       ['crate', 513, 196], ['crate', 498, 220], ['crate', 523, 221], ['barrel', 484, 229], ['prop', 424, 230]],
     drips: [['tall', 2, 217], ['small', 94, 205], ['small', 40, 268], ['tall', 497, 220], ['small', 425, 230]],
-    embers: [['basalt', 2, 284], ['basalt', 466, 290], ['basalt', 0, 222], ['basalt', 506, 222]],
+    embers: [['basalt', 0, 222], ['basalt', 504, 222], ['stump', 482, 229], ['stump', 120, 230], ['pillars', 6, 312], ['pillars', 462, 316], ['stump', 48, 306], ['stump', 510, 304]],
   },
-  gaps: [[70, 212, 15, 14, 48, 212], [82, 212, 15, 14, 109, 212], [410, 213, 15, 14, 429, 213]],
+  gaps: [[70, 212, 15, 14, 48, 212], [82, 212, 15, 14, 109, 212], [410, 213, 15, 14, 429, 213], [506, 214, 20, 13, 486, 214]],
   broken: [[118, 98, 146], [418, 382, 424]],
 } satisfies Scene
 const tall = {
@@ -42,7 +42,7 @@ const tall = {
   props: {
     dust: [['crate', 110, 445], ['barrel', 137, 446], ['crate', 2, 448], ['crate', 186, 449]],
     drips: [['small', 112, 449], ['small', 4, 450], ['tall', 172, 460]],
-    embers: [['basalt', 100, 452], ['basalt', -8, 456]],
+    embers: [['pillars', 104, 464], ['stump', 88, 450], ['basalt', -8, 456]],
   },
   gaps: [], broken: [],
 } satisfies Scene
@@ -56,10 +56,23 @@ type Scene = {
   gaps: [sx: number, sy: number, w: number, h: number, x: number, y: number][], broken: [middle: number, from: number, to: number][],
 }
 
-const props = { crate: [0, 0, 26, 24], barrel: [28, 0, 16, 20], prop: [50, 0, 20, 46], tall: [70, 0, 48, 62], small: [120, 0, 26, 30], basalt: [150, 0, 46, 46], rock: [198, 0, 34, 28], shard: [234, 0, 20, 17] } as const
+const props = { crate: [0, 0, 26, 24], barrel: [28, 0, 16, 20], prop: [50, 0, 20, 46], tall: [70, 0, 48, 62], small: [120, 0, 26, 30], basalt: [150, 0, 46, 46], rock: [198, 0, 34, 28], shard: [234, 0, 20, 17], pillars: [256, 0, 46, 64], stump: [302, 0, 30, 28] } as const
 
 // How high the bridge's planks lie at `x`.
 const deck = (x: number, middle: number) => Math.round(185 - ((x - middle) / 70) ** 2 * 13)
+
+// What grows on top of the board's frame and hangs below it: [light, body, how high], [stem, tip, how long].
+const trims: Record<Weather, [string, string, number, string, string, number]> = {
+  fireflies: ['#7f8cff', '#4a3fa8', 5, '#3a3280', '#6fe3ff', 4],
+  drips: ['#7be08a', '#2f8a5c', 5, '#2b6e50', '#9dffc0', 9],
+  dust: ['#c9a06a', '#7d5b3b', 4, '#5d4630', '#8d6d48', 5],
+  snow: ['#ffffff', '#bfe4f7', 6, '#cfeeff', '#8fc6e6', 9],
+  embers: ['#6a3a34', '#3a1f20', 5, '#e8602a', '#ffd66b', 6],
+  spores: ['#2f8f86', '#123a3f', 5, '#17474b', '#45c9ad', 10],
+  sparks: ['#b0525a', '#5a2434', 6, '#7a2f3c', '#ffb45a', 6],
+  ash: ['#8d86a6', '#575070', 4, '#3d3850', '#6d6688', 5],
+}
+const grain = (n: number) => Math.abs(Math.sin(n * 127.1) * 43758.55) % 1
 
 const image = (name: string) => Object.assign(new Image(), { src: `./assets/${name}.png` })
 const bat = [['#...#', '##.##', '.###.'], ['.....', '.###.', '##.##']]
@@ -70,7 +83,7 @@ function sprite(ctx: CanvasRenderingContext2D, rows: string[], x: number, y: num
   for (const [j, row] of rows.entries()) for (const [i, c] of [...row].entries()) if (c === '#') ctx.fillRect(x + i, y + j, 1, 1)
 }
 
-function recolour({ data, width }: ImageData, { hues, sat, light }: Look, lamps: Point[]) {
+function recolour({ data }: ImageData, { hues, sat, light }: Look) {
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255]
     const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2
@@ -78,12 +91,10 @@ function recolour({ data, width }: ImageData, { hues, sat, light }: Look, lamps:
     const h = 60 * (max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) % 360
     if (h < 140) continue
     const [cyan, purple, pink] = hues
-    const [x, y] = [i / 4 % width, i / 4 / width | 0]
-    // The halo painted around a lamp becomes plain wall. The lamps bring their own light. Other pink-reds belong to flames and wood.
-    const near = h > 252 && h < 348 ? Math.max(0, ...lamps.map(lamp => 1 - Math.hypot(lamp[0] - x, lamp[1] - y) / 40)) : 0
-    const flame = !near && h > 304
-    const hue = flame ? 20 : near ? purple : h < 252 ? cyan + (purple - cyan) * Math.max(0, (h - 190) / 62) : purple + (pink - purple) * Math.min(1, (h - 252) / 43)
-    const s = (1 - near * .35) * Math.min(1, d / (1 - Math.abs(2 * l - 1)) * (flame ? .7 : sat)), l2 = Math.min(.97, l * light * (1 - near * .6))
+    // Pink-reds belong to flames and wood.
+    const flame = h > 304
+    const hue = flame ? 20 : h < 252 ? cyan + (purple - cyan) * Math.max(0, (h - 190) / 62) : purple + (pink - purple) * Math.min(1, (h - 252) / 43)
+    const s = Math.min(1, d / (1 - Math.abs(2 * l - 1)) * (flame ? .7 : sat)), l2 = Math.min(.97, l * light)
     const a = s * Math.min(l2, 1 - l2)
     for (const [k, n] of [0, 8, 4].entries()) {
       const p = (n + hue / 30) % 12
@@ -105,51 +116,57 @@ export function createCave(canvas: HTMLCanvasElement) {
   let miner = false
   let threat = 0
   let tick = 0
+  // How far the scene is shifted to fit a screen of another shape.
   let left = 0
+  let drop = 0
   // The miner's pose and the boss's blow, each counting its frames.
   let pose: { name: 'flinch' | 'cheer' | 'fall', age: number } | undefined
   let blow: number | undefined
   let recoil = 0
+  let flare = 0
   // Bridges, beams and other dark shapes that distant things pass behind.
   let front = new Uint8Array()
-  let falls: { x: number, cut: HTMLCanvasElement }[] = []
+  // The guardian in this region's light.
+  const golem = document.createElement('canvas')
+  let falls: { x: number, source: number, cut: HTMLCanvasElement }[] = []
   // Frames since the boss was beaten.
   let fallen: number | undefined
   let motes: { x: number, y: number, speed: number, phase: number }[] = []
   let bats: { x: number, y: number, way: number }[] = []
 
-  const at = ([x, y]: Point): Point => [x + left, y > scene.split ? y + canvas.height - scene.height : y]
+  const at = ([x, y]: Point): Point => [x + left, y > scene.split ? y + canvas.height - scene.height : y + drop]
 
   function paint() {
     const aspect = innerWidth / innerHeight
     scene = aspect < .8 ? tall : wide
-    canvas.width = still.width = aspect < 1.2 && scene === wide ? Math.round(scene.height * aspect) : scene.width
-    canvas.height = still.height = scene === tall ? Math.round(scene.width / aspect) : scene.height
+    canvas.width = still.width = scene === tall ? scene.width : Math.min(scene.width, Math.round(scene.height * aspect))
+    canvas.height = still.height = scene === tall ? Math.round(scene.width / aspect) : Math.min(scene.height, Math.round(scene.width / aspect))
     left = Math.round((canvas.width - scene.width) / 2)
+    drop = scene === tall ? 0 : canvas.height - scene.height
     const look = looks[depth]
     const pen = still.getContext('2d', { willReadFrequently: true })!
     const source = scene === tall ? art.shaft : art.hollow
-    pen.drawImage(source, left, 0)
+    pen.drawImage(source, left, drop)
     const rest = scene.height - scene.split
     if (rest) pen.drawImage(source, 0, scene.split, scene.width, rest, 0, canvas.height - rest, scene.width, rest)
     if (depth || boss) {
       const pixels = pen.getImageData(0, 0, still.width, still.height)
-      recolour(pixels, boss ? { ...look, light: look.light * .7 } : look, scene.lamps.map(at))
+      recolour(pixels, boss ? { ...look, light: look.light * .7 } : look)
       pen.putImageData(pixels, 0, 0)
     }
     if (depth > 3) {
-      for (const [sx, sy, w, h, x, y] of scene.gaps) pen.drawImage(still, sx + left, sy, w, h, x + left, y, w, h)
+      for (const [sx, sy, w, h, x, y] of scene.gaps) pen.drawImage(still, sx + left, sy + drop, w, h, x + left, y + drop, w, h)
       for (const [middle, from, to] of scene.broken) {
         for (let x = from; x < to; x++) {
           // The wall is all upright streaks, so each column closes over the gap from above and below.
-          const top = deck(x, middle) - 14, bottom = top + 21
+          const top = deck(x, middle) + drop - 14, bottom = top + 21
           for (let y = top; y < bottom; y++) pen.drawImage(still, x + left, y < top + 10 + x * 7 % 5 ? top - 1 : bottom, 1, 1, x + left, y, 1, 1)
         }
         pen.fillStyle = '#1c1220'
         for (const [x, way] of [[from, 1], [to - 1, -1]]) for (let k = 0; k < 13; k++) {
           // Torn ropes and the last planks hang from both ends.
-          pen.fillRect(x + left + way * Math.round(4 - (k - 13) ** 2 / 42), deck(x, middle) + k, k % 4 ? 1 : 3, 1)
-          if (k < 7) pen.fillRect(x + left + way * (k >> 2), deck(x, middle) - 10 + k, 1, 1)
+          pen.fillRect(x + left + way * Math.round(4 - (k - 13) ** 2 / 42), deck(x, middle) + drop + k, k % 4 ? 1 : 3, 1)
+          if (k < 7) pen.fillRect(x + left + way * (k >> 2), deck(x, middle) + drop - 10 + k, 1, 1)
         }
       }
     }
@@ -192,8 +209,26 @@ export function createCave(canvas: HTMLCanvasElement) {
       pen.fillStyle = '#a9d9f2'
       pen.fillRect(px, py + 2, 1, x % 9 < 2 ? 2 + roll(7) : 1)
     }
+    if (boss) paintGolem(look.hues)
     motes = Array.from({ length: Math.round(canvas.width * canvas.height / 3400) }, () =>
       ({ x: roll(canvas.width), y: roll(canvas.height), speed: 1 + roll(3), phase: roll(64) }))
+  }
+
+  function paintGolem([rim, glow]: Look['hues']) {
+    const pen = golem.getContext('2d', { willReadFrequently: true })!
+    golem.width = art.guardian.width
+    golem.height = art.guardian.height
+    pen.drawImage(art.guardian, 0, 0)
+    const { data, width, height } = pen.getImageData(0, 0, golem.width, golem.height)
+    const solid = (x: number, y: number) => x < width && data[(y * width + x) * 4 + 3] > 0
+    pen.fillStyle = `hsl(${rim} 85% 58%)`
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+      if (solid(x, y) && (!solid(x + 1, y) || !solid(x + 2, y) && y % 3)) pen.fillRect(x, y, 1, 1)
+    pen.globalCompositeOperation = 'source-atop'
+    for (let k = 0; k < 5; k++) {
+      pen.fillStyle = `hsl(${glow} 80% 45% / .09)`
+      pen.fillRect(0, 184 + k * 9, 120, 90)
+    }
   }
 
   // The Core's heart: a cracked sun hanging behind the bridge.
@@ -217,8 +252,11 @@ export function createCave(canvas: HTMLCanvasElement) {
     cut.width = 24
     cut.height = canvas.height
     const cutter = cut.getContext('2d')!
-    for (let y = 6; y < canvas.height; y++) {
-      const wide = Math.min(y - 6 >> 2, 3 + Math.round(Math.sin(y / 23 + x) + Math.sin(y / 9) * .6 + y / canvas.height * 2))
+    // It starts where the rock in front of the wall ends.
+    let source = 6
+    while (front[source * canvas.width + x + left] || front[(source + 6) * canvas.width + x + left]) source++
+    for (let y = source; y < canvas.height; y++) {
+      const wide = Math.min(2 + (y - source >> 1), 3 + Math.round(Math.sin(y / 23 + x) + Math.sin(y / 9) * .6 + y / canvas.height * 2))
       const middle = 12 + Math.round(Math.sin(y / 37 + x) * 2)
       for (let k = -wide - 9; k <= wide + 9; k++) {
         if (front[y * canvas.width + x + left - 12 + middle + k]) continue
@@ -228,7 +266,7 @@ export function createCave(canvas: HTMLCanvasElement) {
         if (off <= 0) cutter.fillRect(middle + k, y, 1, 1)
       }
     }
-    return { x: x + left - 12, cut }
+    return { x: x + left - 12, source, cut }
   }
   const streaks = document.createElement('canvas')
   streaks.width = 24
@@ -244,7 +282,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     const pen = flow.getContext('2d')!
     flow.width = 24
     flow.height = canvas.height
-    for (const [n, { x, cut }] of falls.entries()) {
+    for (const [n, { x, source, cut }] of falls.entries()) {
       pen.globalCompositeOperation = 'copy'
       pen.drawImage(cut, 0, 0)
       pen.globalCompositeOperation = 'source-in'
@@ -253,9 +291,20 @@ export function createCave(canvas: HTMLCanvasElement) {
       pen.fillRect(0, -80, 24, canvas.height + 80)
       pen.resetTransform()
       ctx.drawImage(flow, x, 0)
-      for (let k = 0; k < 7; k++) {
-        const age = (tick + k * 3 + n) % 8
-        dot(x + 12 + (k - 3) * (1 + age * .5), canvas.height - 9 - age * (5 - Math.abs(k - 3)) * .5 + age * age * .3, age < 4 ? '#ffe08a' : '#ff9632', age < 3 ? 2 : 1)
+      // It wells out of a glowing crack and throws up a spray where it lands.
+      for (let k = -13; k <= 13; k++) {
+        const off = Math.abs(k)
+        const y = source - (off > 4 ? off - 4 >> 1 : 0) + Math.round(grain(k + x) * 2)
+        dot(x + 12 + k, y - 1, '#1c0c10', 1, 4)
+        if (off < 12) dot(x + 12 + k, y, off > 8 ? '#a8381c' : (tick >> 2) + k & 3 ? '#ff9632' : '#ffe08a', 1, off > 5 ? 1 : 3)
+      }
+      for (const [w, color] of [[17, '#ff8f2e'], [11, '#ffc04e'], [6, '#fff0a8']] as const) {
+        const r = w + (tick >> 1) % 3
+        dot(x + 12 - r, canvas.height - 8 + (w >> 3), color, r * 2, 2)
+      }
+      for (let k = 0; k < 13; k++) {
+        const age = (tick + k * 5 + n) % 9
+        dot(x + 12 + (k - 6) * (1 + age * .35), canvas.height - 10 - age * (7 - Math.abs(k - 6)) * .7 + age * age * .45, age < 4 ? '#ffe08a' : '#ff9632', age < 5 ? 2 : 1)
       }
     }
   }
@@ -283,7 +332,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     const walk = tick % 900
     if (scene === wide && depth < 4 && walk < 480) {
       const x = 40 + walk
-      const y = deck(x, x < 272 ? 118 : 418)
+      const y = deck(x, x < 272 ? 118 : 418) + drop
       const step = tick >> 1 & 1
       if (x < 176 || x > 356) {
         dot(x + left, y - 7, '#120d24', 3, 5)
@@ -317,12 +366,13 @@ export function createCave(canvas: HTMLCanvasElement) {
   }
 
   function drawLamps() {
+    if (flare) flare--
     ctx.globalCompositeOperation = 'lighter'
     for (const [k, lamp] of scene.lamps.entries()) {
       const [x, y] = at(lamp)
       const flicker = Math.sin(tick * .9 + k * 2) + Math.sin(tick * .37 + k)
       for (const [size, alpha] of [[31, .045], [24, .06], [17, .08], [11, .1], [6, .14]]) {
-        ctx.fillStyle = `rgba(255,140,52,${alpha + flicker * .02})`
+        ctx.fillStyle = `rgba(255,140,52,${(alpha + flicker * .008) * (1 + flare / 11)})`
         const r = size + Math.round(flicker)
         for (let j = -r; j <= r; j++) {
           const w = Math.round(Math.sqrt(r * r - j * j))
@@ -382,7 +432,8 @@ export function createCave(canvas: HTMLCanvasElement) {
     if (weather === 'sparks') {
       // The Core beats, and its heart with it.
       const beat = Math.max(0, Math.sin(tick / 7)) ** 3
-      const [ox, oy, r] = scene.orb
+      const [ox, , r] = scene.orb
+      const oy = scene.orb[1] + drop
       ctx.globalCompositeOperation = 'lighter'
       for (const size of [r + 3, r + 8, r + 15]) for (let j = -size; j <= size; j++) {
         const span = Math.round(Math.sqrt(size * size - j * j))
@@ -392,7 +443,7 @@ export function createCave(canvas: HTMLCanvasElement) {
       ctx.globalCompositeOperation = 'source-over'
       // Broken rock floats around it, lit from below.
       for (const [k, [bx, by, size]] of scene.boulders.entries()) {
-        const y = by + Math.round(Math.sin(tick / 13 + k * 2) * 3)
+        const y = by + drop + Math.round(Math.sin(tick / 13 + k * 2) * 3)
         const [sx, sy, w, h] = props[size > 9 ? 'rock' : 'shard']
         ctx.drawImage(art.props, sx, sy, w, h, bx + left - (w >> 1), y, w, h)
         for (let n = 0; n < 3; n++) dot(bx + left - 5 + n * 5, y + h + (tick + n * 5 + k * 3) % 13, beat > .3 ? '#ffb45a' : '#c8452f')
@@ -426,7 +477,7 @@ export function createCave(canvas: HTMLCanvasElement) {
 
   function drawMiner() {
     if (scene === tall || !miner) return
-    const [x, floor] = [66 + left, 197]
+    const [x, floor] = [66 + left, 197 + drop]
     const age = pose ? pose.age++ : 0
     if (pose?.name === 'fall') {
       // Knocked flat, helmet toward the pit.
@@ -438,22 +489,27 @@ export function createCave(canvas: HTMLCanvasElement) {
       ctx.restore()
       return
     }
+    // A blast shoves it back a few steps.
+    const shoved = pose?.name === 'flinch' ? [3, 7, 9, 10, 10, 9, 7, 5, 3, 1][age] ?? 0 : 0
     const jump = !pose ? 0 : pose.name === 'cheer' ? Math.round(Math.abs(Math.sin(age / 2.2)) * 7) : Math.max(0, 6 - Math.abs(age - 2) * 2)
-    if (pose && age > (pose.name === 'cheer' ? 13 : 8)) pose = undefined
+    if (pose && age > (pose.name === 'cheer' ? 13 : 10)) pose = undefined
     const y = floor - jump
     const nod = tick % 26 < 13 ? 0 : 1
-    ctx.drawImage(art.miner, 0, 20, 33, 10, x, y + 20, 33, 10)
-    ctx.drawImage(art.miner, 0, 0, 33, 21, x, y + nod, 33, 21)
-    if (tick % 57 < 2 || pose?.name === 'flinch') dot(x + 12, y + 12 + nod, '#1b1430', 12, 4)
+    ctx.drawImage(art.miner, 0, 20, 33, 10, x - shoved, y + 20, 33, 10)
+    ctx.drawImage(art.miner, 0, 0, 33, 21, x - shoved - (shoved >> 2), y + nod, 33, 21)
+    if (tick % 57 < 2 || shoved) dot(x - shoved - (shoved >> 2) + 12, y + 12 + nod, '#1b1430', 12, 4)
+    if (shoved > 4) for (let k = 0; k < 4; k++) dot(x + 22 - k * 5, floor + 28 - age % 4 - (k & 1), '#b9aede', 2)
   }
+
+  const golemX = () => Math.round(scene === tall ? canvas.width / 2 - 60
+    : Math.min(document.querySelector('.frame')!.getBoundingClientRect().right * canvas.width / innerWidth - 6, canvas.width - 116))
 
   // The head waits beside the frame, or above it on a phone. Its eyes heat up as the strike comes closer.
   function drawBoss() {
     if (!boss || fallen !== undefined && fallen > 28) return
     const frame = document.querySelector('.frame')!.getBoundingClientRect()
-    const sx = canvas.width / innerWidth
-    const x = Math.round(scene === tall ? canvas.width / 2 - 60 : Math.min(frame.right * sx - 6, canvas.width - 116))
-    const y = scene === tall ? Math.round(frame.top * canvas.height / innerHeight) - 62 : 84
+    const x = golemX()
+    const y = scene === tall ? Math.round(frame.top * canvas.height / innerHeight) - 62 : 84 + drop
     // It rears back, then throws its weight behind the fist.
     const lunge = blow === undefined ? tick % 40 < 20 ? 0 : 1 : [-3, -6, -7, 6, 8, 7, 5, 3, 1][blow] ?? 0
     if (blow !== undefined && ++blow > 9) blow = undefined
@@ -466,8 +522,9 @@ export function createCave(canvas: HTMLCanvasElement) {
       for (let k = 0; k < 128; k++) {
         const [px, py] = [k % 8 * 15, Math.floor(k / 8) * 15]
         const t = Math.max(0, fallen - 7 - (k * 7) % 9 - (k >> 4))
-        ctx.drawImage(art.guardian, px, py, 15, 15, x + px + Math.round((px - 52) * t * .05) + (fallen < 9 ? tick % 2 * 2 : 0), y + py - (py > 72 ? 11 : 0) + Math.round(t * t * .55), 15, 15)
+        ctx.drawImage(golem, px, py, 15, 15, x + px + Math.round((px - 52) * t * .05) + (fallen < 9 ? tick % 2 * 2 : 0), y + py - (py > 72 ? 11 : 0) + Math.round(t * t * .55), 15, 15)
       }
+      if (scene === wide) drawArm(x, y + fallen ** 2 * .5, false)
       // Light breaks out through the head first.
       if (fallen < 11) for (let n = 0; n < 7; n++) for (let k = 0; k < fallen * 7; k++) {
         const angle = n * .9 + .3
@@ -476,8 +533,9 @@ export function createCave(canvas: HTMLCanvasElement) {
       }
       return
     }
-    ctx.drawImage(art.guardian, 0, 73, 120, 171, x + (shake >> 1), y + 62 + (lunge >> 1), 120, 171)
-    ctx.drawImage(art.guardian, 0, 0, 120, 72, x + shake, y + lunge - (shake >> 1), 120, 72)
+    ctx.drawImage(golem, 0, 73, 120, 171, x + (shake >> 1), y + 62 + (lunge >> 1), 120, 171)
+    if (scene === wide && blow === undefined) drawArm(x + (shake >> 1), y + (lunge >> 1), threat > 2)
+    ctx.drawImage(golem, 0, 0, 120, 72, x + shake, y + lunge - (shake >> 1), 120, 72)
     if (recoil) for (let k = 0; k < 6; k++) dot(x + 20 + k * 16 + shake, y + 60 + (9 - recoil) ** 2 * .7 + k * 5 % 9, '#605a8a', 2 + k % 2)
     if (recoil > 5 || tick % 73 < 2 && heat < 3) return
     const [glow, hot] = [['#7a2c22', '#c4532f'], ['#c4532f', '#ff9a4a'], ['#ff7a35', '#ffd070'], ['#ffb04a', '#fffbe0']][heat]
@@ -489,6 +547,38 @@ export function createCave(canvas: HTMLCanvasElement) {
     }
   }
 
+  // Its near arm hangs until a strike is one dig away, then waits over the shoulder.
+  function drawArm(x: number, y: number, raised: boolean) {
+    ctx.drawImage(golem, 162, 0, 38, raised ? 74 : 98, x + 100, y + (raised ? 46 : 92), 38, raised ? 74 : 98)
+    ctx.drawImage(golem, 120, 0, 40, 46, x + 98, y + (raised ? 14 : 176) - (raised ? tick >> 1 & 1 : 0), 40, 46)
+  }
+
+  // The region creeps over the board's frame.
+  function drawTrim() {
+    const frame = [...document.querySelectorAll('.frame')].map(f => f.getBoundingClientRect()).find(r => r.width)
+    if (!frame) return
+    const scale = canvas.height / innerHeight
+    const [from, to] = [Math.round(frame.left * scale) + 1, Math.round(frame.right * scale) - 1]
+    const [top, bottom] = [Math.round((frame.top - 4) * scale), Math.round((frame.bottom + 11) * scale) - 1]
+    const { weather } = looks[depth]
+    const [light, body, high, stem, tip, long] = trims[weather]
+    for (let x = from; x < to; x++) {
+      // Thick at the corners, thin along the middle.
+      const corner = Math.max(0, 1 - Math.min(x - from, to - x) / 26)
+      const round = Math.max(0, 2 - Math.min(x - from, to - x))
+      const h = Math.round(high * (corner * .9 + .25) * (.35 + grain(weather === 'snow' ? x >> 2 : x) * .75))
+      if (h) {
+        dot(x, top - h + round, body, 1, h + 1)
+        dot(x, top - h + round, light)
+      }
+      if (grain(x + 300) < .62 - corner * .3) continue
+      const l = Math.round(long * (.3 + corner * .7) * grain(x + 70))
+      const sway = weather === 'spores' || weather === 'drips' ? Math.round(Math.sin(tick / 9 + x)) : 0
+      dot(x, bottom - round, stem, 1, l)
+      if (l > 2) dot(x + sway, bottom - round + l, (tick + x * 7) % 40 < 34 ? tip : '#ffffff', 1, 2)
+    }
+  }
+
   function draw() {
     ctx.drawImage(still, 0, 0)
     const { weather } = looks[depth]
@@ -496,6 +586,7 @@ export function createCave(canvas: HTMLCanvasElement) {
     if (weather === 'spores') drawLimbs()
     drawVisitors()
     drawBoss()
+    drawTrim()
     drawLamps()
     const shine = tick % 34
     const [gx, gy] = at(scene.glints[Math.floor(tick / 34) * 7 % scene.glints.length])
@@ -508,9 +599,15 @@ export function createCave(canvas: HTMLCanvasElement) {
     drawBats()
   }
 
-  const refresh = () => { paint(); draw() }
+  let ready = false
+  function refresh() {
+    if (!ready) return
+    paint()
+    draw()
+  }
   addEventListener('resize', refresh)
   void Promise.all(Object.values(art).map(img => img.decode())).then(() => {
+    ready = true
     refresh()
     setInterval(() => {
       if (document.hidden || calm.matches) return
@@ -532,7 +629,15 @@ export function createCave(canvas: HTMLCanvasElement) {
       if (changed || calm.matches) refresh()
     },
     miner(name: 'flinch' | 'cheer' | 'fall') { pose = { name, age: 0 } },
-    strike() { blow = 0 },
+    // Returns where its shoulder and raised fist are on screen, if they are.
+    strike() {
+      blow = 0
+      if (scene === tall) return
+      const scale = innerHeight / canvas.height
+      const x = golemX()
+      return { shoulder: { x: (x + 114) * scale, y: (194 + drop) * scale }, fist: { x: (x + 118) * scale, y: (121 + drop) * scale } }
+    },
+    flare() { flare = 14 },
     recoil() { recoil = 9 },
     descend() {
       if (!calm.matches) canvas.animate([{ transform: 'scale(1.16) translateY(7%)' }, { transform: 'none' }], { duration: 640, easing: 'steps(10)' })

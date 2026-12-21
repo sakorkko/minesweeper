@@ -141,17 +141,17 @@ export function createEffects(canvas: HTMLCanvasElement) {
       }
     },
     // The guardian's fist comes down on the board.
-    strike(board: Element, frame: Element, blocked: boolean) {
+    strike(board: Element, frame: Element, blocked: boolean, arm?: { shoulder: Spot, fist: Spot }) {
       const c = middle(board)
       const rest = c.y - 6
       // It swings in from the guardian beside the board, or around the edge of a phone.
-      const beside = innerWidth > innerHeight * .8
-      const from = { x: (frame.getBoundingClientRect().right + 30) / size, y: c.y + (beside ? 6 : -38) }
+      const edge = { x: frame.getBoundingClientRect().right + 30, y: c.y * size - 114 }
+      const [from, start] = [arm?.shoulder ?? edge, arm?.fist ?? edge].map(({ x, y }) => ({ x: x / size, y: y / size }))
       play(890, time => {
         const t = Math.min(1, time / 260)
         const back = Math.max(0, time - 560) / 330
-        const x = from.x + (c.x - from.x) * (t * t - back * back)
-        const y = from.y + (rest - from.y) * (t * t - back * back) - (beside ? Math.sin(t * Math.PI) * 24 : 0)
+        const x = start.x + (c.x - start.x) * (t * t - back * back)
+        const y = start.y + (rest - start.y) * (t * t - back * back) - (arm ? Math.sin(t * Math.PI) * 14 : 0)
         const age = time - 130
         if (age > 130 && age < 640) for (let n = 0; n < 9; n++) {
           const angle = n * .7 + .2
@@ -163,13 +163,14 @@ export function createEffects(canvas: HTMLCanvasElement) {
           disc({ x: c.x, y: c.y + 14 }, r, blocked ? '#59dff2' : '#ffae6a', r - Math.max(1, 4 - age / 95))
         }
         // The arm, cut from the same rock as the body, thicker toward the shoulder.
-        const long = Math.max(1, Math.round(from.x - x))
-        const slope = (from.y - y) / long
+        const [dx, dy] = [from.x - x, from.y - y + 8]
+        const flat = Math.abs(dx) > Math.abs(dy)
+        const long = Math.round(Math.max(Math.abs(dx), Math.abs(dy)))
         for (let k = 0; k < long; k++) {
-          const w = Math.round((20 + k / 8) * Math.hypot(1, slope))
-          const [ax, ay] = [Math.round(x) + k, Math.round(y - 8 + slope * k - w / 2)]
-          box(ax, ay - 1, 1, w + 2, '#120f24')
-          ctx.drawImage(stone, 24 + k % 76, 112, 1, w, ax, ay, 1, w)
+          const w = Math.round(Math.min(30, 20 + k / 8) * Math.hypot(dx, dy) / long)
+          const [ax, ay] = [Math.round(x + dx * k / long - (flat ? 0 : w / 2)), Math.round(y - 8 + dy * k / long - (flat ? w / 2 : 0))]
+          box(ax - (flat ? 0 : 1), ay - (flat ? 1 : 0), flat ? 1 : w + 2, flat ? w + 2 : 1, '#120f24')
+          ctx.drawImage(stone, 24 + (flat ? k % 76 : 0), 112 + (flat ? 0 : k % 40), flat ? 1 : w, flat ? w : 1, ax, ay, flat ? 1 : w, flat ? w : 1)
           box(ax, ay, 1, 1, hide[0])
         }
         ctx.drawImage(stone, 120, 0, 40, 46, Math.round(x - 20), Math.round(y - 22), 40, 46)
@@ -181,12 +182,12 @@ export function createEffects(canvas: HTMLCanvasElement) {
     bats(tile: Element) {
       const c = middle(tile)
       const way = c.x * 2 > canvas.width ? 1 : -1
-      play(1000, age => {
-        for (let n = 0; n < 5; n++) {
-          const t = (age - n * 55) / 1000
+      play(1500, age => {
+        for (let n = 0; n < 7; n++) {
+          const t = (age - 120 - n * 70) / 1000
           if (t < 0) continue
-          const x = c.x + way * (t * spread(n + 2, 90, 150) + t * t * 150)
-          const y = c.y - t * spread(n + 4, 20, 110) + Math.cos(t * 13 + n) * 4
+          const x = c.x + way * (t * spread(n + 2, 50, 190) + t * t * 130)
+          const y = c.y + t * (n * 45 - 190) + Math.cos(t * 13 + n) * 4
           const rows = flap[Math.floor(age / 85 + n) % 2]
           for (const [color, dy] of [['#b3a2ea', -1], ['#1a1336', 0]] as const) for (const [j, row] of rows.entries())
             for (const [i, ch] of [...row].entries()) if (ch === '#') box(x + i - 5, y + j + dy, 1, 1, color)
