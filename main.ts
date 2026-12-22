@@ -110,14 +110,17 @@ fullscreen.onclick = async () => {
 }
 
 function installGuide() {
+  const openSafari = location.protocol === 'https:'
+    ? `<a href="x-safari-${new URL('./', location.href)}">Open in Safari</a>. If the link is blocked, copy this page’s address and paste it into Safari.`
+    : 'Open this page in Safari.'
   panel('Install as app', `
     <img class="app-icon" src="./assets/icon-180.png" alt="">
     <ol class="install-steps">
-      <li>In Brave or Safari, open <b>Share</b> and tap <b>Add to Home Screen</b>.</li>
+      <li>${openSafari}</li>
+      <li>In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</li>
       <li>Leave <b>Open as Web App</b> on if shown, then tap <b>Add</b>.</li>
       <li>Launch Minebound from your Home Screen while online. Wait for <b>Ready to play offline</b> at camp.</li>
     </ol>
-    <p>Missing the option in Brave? Open this page in Safari and use Share there.</p>
     ${sandbox ? '' : `<p>The app may start with a separate save. Copy your progress here, then use Transfer save at camp in the app.</p>
     <button class="full" id="install-transfer">Transfer save</button>`}`)
   if (!sandbox) button('install-transfer').onclick = transferSave

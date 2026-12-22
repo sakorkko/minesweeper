@@ -9,6 +9,10 @@ type Track = keyof typeof tracks
 export type Effect = 'dig' | 'flag' | 'blast' | 'rumble' | 'card' | 'scan' | 'reward'
 
 export function createAudio(onTrackChange: () => void) {
+  // Use media volume on iOS, even when the ringer is silent.
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
+  if (audioSession) audioSession.type = 'playback'
+
   const ctx = new AudioContext()
   const background = ctx.createGain()
   const effects = ctx.createGain()
