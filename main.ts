@@ -182,9 +182,14 @@ function showTrack() {
   const title = document.getElementById('track-title')
   if (title) title.textContent = audio?.title ?? 'Audio unavailable'
 }
+// iOS 17 and later; missing from TypeScript's DOM types.
+declare global { interface Navigator { audioSession?: { type: 'playback' | 'ambient' } } }
 function updateSound() {
   const { background, effects } = p.audio
-  button('sound').classList.toggle('silent', !background && !effects)
+  const silent = !background && !effects
+  button('sound').classList.toggle('silent', silent)
+  // Playback sounds even with the iPhone's silent switch on, but pauses other apps' music, so hold it only while needed.
+  if (navigator.audioSession) navigator.audioSession.type = silent || document.hidden ? 'ambient' : 'playback'
   audio?.mix(p.audio)
 }
 document.addEventListener('click', () => {
@@ -193,7 +198,7 @@ document.addEventListener('click', () => {
     audio = createAudio(showTrack)
     updateSound()
   }
-  if (audio.ctx.state === 'suspended') void audio.ctx.resume().catch(() => {
+  if (audio.ctx.state !== 'running') void audio.ctx.resume().catch(() => {
     // Retry on the next gesture if the audio device is unavailable.
   })
 }, {capture:true})
