@@ -650,7 +650,7 @@ button('scan').onclick = () => {
 }
 button('sound').onclick = () => {
   const settings = p.audio
-  panel('Audio', `
+  panel('Settings', `
     <div class="tabs tracks" aria-label="Background audio" role="group">
       <button id="arcade">Arcade</button><button id="lantern2">Lanterns Below II</button>
       <button id="ambience">Ambience</button>
@@ -663,7 +663,9 @@ button('sound').onclick = () => {
       <input id="effects" type="range">
       ${canFeel ? `<label for="haptics" data-vibration-ignore>Haptics</label>
       <input id="haptics" type="checkbox" switch ${settings.haptics ? 'checked' : ''}>` : ''}
-    </div>`)
+    </div>
+    <button id="dev-link">Developer settings</button>`)
+  button('dev-link').onclick = developerSettings
   dialog.querySelector('#haptics')?.addEventListener('change', () => {
     settings.haptics = !settings.haptics
     // An iPhone ticks for its native switch by itself.
@@ -704,7 +706,7 @@ function panel(title: string, content: string, eyebrow = '', dismiss = true) {
     <div class="eyebrow">${eyebrow}</div><h2 id="heading">${title}</h2>${content}`
   dialog.oncancel = event => { if (!dismiss) event.preventDefault() }
   if (dismiss) get('.close').onclick = () => dialog.close()
-  if (base.hidden && !dismiss && (sandbox || r.phase === 'won' || r.phase === 'lost')) {
+  if (base.hidden && !dismiss && sandbox) {
     dialog.insertAdjacentHTML('beforeend', '<button id="dev-link">Developer settings</button>')
     button('dev-link').onclick = developerSettings
   }
@@ -864,7 +866,6 @@ function home() {
     <div class="camp-links">
       ${offerInstall ? '<button id="install">Install as app</button>' : ''}
       ${sandbox ? '' : '<button id="transfer">Transfer save</button>'}
-      <button id="dev-link">Developer settings</button>
     </div>`
   if (offerInstall) button('install').onclick = installGuide
   if (!sandbox) button('transfer').onclick = transferSave
@@ -878,7 +879,6 @@ function home() {
   button('base-tool').onclick = vault
   button('base-guide').onclick = () => button('help').click()
   button('goal').onclick = () => workshop('Gates')
-  button('dev-link').onclick = developerSettings
 }
 
 function workshop(tab: 'Upgrades' | 'Protection' | 'Gates' = 'Upgrades', scroll = 0) {
@@ -1075,9 +1075,7 @@ button('menu').onclick = () => {
     <button class="primary" id="resume">Resume</button>
     <button class="full" id="upgrade">Permanent upgrades</button>
     <button class="full" id="gear">Starting tools</button>
-    <button class="full" id="camp">Mining camp</button>
-    <button id="dev-link">Developer settings</button>`)
-  button('dev-link').onclick = developerSettings
+    <button class="full" id="camp">Mining camp</button>`)
   button('resume').onclick = () => dialog.close()
   button('upgrade').onclick = () => workshop()
   button('gear').onclick = vault
