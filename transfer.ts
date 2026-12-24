@@ -20,7 +20,7 @@ const profile = v.object({
   }),
   bank: count, best: count, deepest: positive, cleared: count, repaired: v.array(count),
   unlocked: v.array(tool), tool,
-  audio: v.object({ background: volume, effects: volume, mode: v.picklist(audioModes) }),
+  audio: v.object({ background: volume, effects: volume, mode: v.picklist(audioModes), haptics: v.boolean() }),
   run: v.object({
     phase: v.picklist(['play','idle']), floor: positive, start: positive, seed: count,
     width: v.pipe(positive, v.maxValue(16)),

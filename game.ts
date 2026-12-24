@@ -63,7 +63,7 @@ export type Profile = {
   meta: Progress,
   repaired: number[], deepest: number, cleared: number,
   bank: number, best: number, unlocked: Tool[], tool: Tool, run: Run
-  audio: { background: number, effects: number, mode: typeof audioModes[number] }
+  audio: { background: number, effects: number, mode: typeof audioModes[number], haptics: boolean }
 }
 
 export function repair(p: Profile, floor: number) {
@@ -148,10 +148,12 @@ function newRun(meta: Progress, tool: Tool, seed: number, start = 1, picks = 0, 
 }
 
 // Saves from before Shuffle was removed go back to the default track.
+// Saves from before haptics turn them on.
 // Saves from before shaped clues: fractured clues turn exact, and the Surveyor becomes the rope with its extra ranks repaid.
 export function restore(p: Profile) {
   const { run, meta, audio } = p
   if (!audioModes.includes(audio.mode)) audio.mode = 'arcade'
+  audio.haptics ??= true
   if (run.shapes) return p
   run.shapes = {}
   for (const [i, tool] of Object.entries(run.partial)) if (tool === 20) delete run.partial[Number(i)]
@@ -165,7 +167,7 @@ export function newProfile(seed: number): Profile {
   return {
     meta,
     bank: 0, best: 0, deepest: 1, cleared: 0, repaired: [],
-    unlocked: ['scanner'], tool: 'scanner', audio: { background: 55, effects: 80, mode: 'arcade' }, run: newRun(meta, 'scanner', seed),
+    unlocked: ['scanner'], tool: 'scanner', audio: { background: 55, effects: 80, mode: 'arcade', haptics: true }, run: newRun(meta, 'scanner', seed),
   }
 }
 

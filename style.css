@@ -17,6 +17,8 @@ body {
   --tile: min((100vw - 54px) / var(--cols), clamp(30px, (100svh - var(--meter, 0px) - clamp(390px, 250px + 19vh, 445px)) / var(--rows), 65px));
 }
 img, canvas { image-rendering: pixelated; user-select: none; pointer-events: none }
+/* A tap that lands on an icon cannot carry a haptic. */
+button svg { pointer-events: none }
 #cave, #overlay {
   position: fixed;
   inset: 0;
@@ -56,6 +58,8 @@ button {
   justify-content: center;
   box-shadow: inset 0 2px #625a87, inset 0 -4px #211d3c, 0 2px #100c23;
   transition: filter .12s, transform .12s;
+  /* Pressing must not start or end a transform: that would shift the fixed haptics label out from under the finger. */
+  transform: translateY(0);
   touch-action: manipulation;
   user-select: none;
   padding: 0;
@@ -117,7 +121,7 @@ h1 i:after {
   border: 2px solid #8e573d;
   box-sizing: border-box;
 }
-h1 i:last-child { transform: rotate(180deg) }
+h1 i:last-of-type { transform: rotate(180deg) }
 .boss h1 { color: #ffae83 }
 .frame {
   background: #27243f;
@@ -203,7 +207,7 @@ h1 i:last-child { transform: rotate(180deg) }
 }
 #board .rock:nth-child(11n)::after { left: 26%; top: 34% }
 #board .rock:hover { z-index: 1 }
-#board button:active { transform: none; filter: brightness(.87) }
+#board button:active { transform: translateY(0); filter: brightness(.87) }
 
 #board.flagging .rock:hover { background-color: #966587 }
 #board button img { width: 63%; z-index: 1 }
@@ -348,7 +352,7 @@ p .gems { font-size: 24px }
 .guide h3 { margin-top: 16px; color: var(--gold) }
 .guide a, .install-steps a { color: #a9e3ff }
 .guide p, article p, .tool p, .draft p { margin: 4px 0 0 }
-.guide p:last-child { color: #a9e3ff; margin-top: 15px }
+.guide p:last-of-type { color: #a9e3ff; margin-top: 15px }
 .eyebrow { color: var(--gold); justify-content: center; flex-wrap: wrap; gap: 5px 16px; margin-bottom: 7px }
 dialog img { width: 1em }
 .portrait { width: 96px }
@@ -447,7 +451,7 @@ dialog:has(.shaft) { width: min(515px, 95vw); padding: 22px 24px }
   border: solid var(--ink);
   border-width: 0 3px;
 }
-.camp-bar > span:last-child { margin-left: auto; color: #d3caeb }
+.camp-bar > span:last-of-type { margin-left: auto; color: #d3caeb }
 .shaft {
   background: #151328;
   border: 3px solid var(--ink);
@@ -669,7 +673,8 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
 .tabs button { flex:1; font-size:23px; padding:6px 0 9px }
 .tabs [aria-pressed=true] { color:#8effef; background:#254254; box-shadow:inset 0 2px #527988 }
 .tracks { display: grid; grid-template-columns: 1fr 1fr }
-.tracks :last-child { grid-column: 1 / -1 }
+/* The haptics label becomes the last child of whatever is touched, so match by type. */
+.tracks button:last-of-type { grid-column: 1 / -1 }
 .player {
   text-align: left;
   background: #17152d;
@@ -689,6 +694,8 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
   cursor: pointer;
 }
 #background { margin-bottom: 14px }
+.mixer #haptics { grid-column: 2; width: auto; min-width: 22px }
+.mixer [for=haptics] { align-self: center }
 .stock-list { max-height:clamp(170px,90svh - 310px,460px); overflow:auto; scrollbar-width:thin; scrollbar-color:#817ab1 #171529 }
 .stock { text-align:left; background:#18172f; border-radius:7px; padding:11px; gap:12px; margin-top:5px }
 .stock div { flex:1 }

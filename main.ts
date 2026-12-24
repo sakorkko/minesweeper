@@ -1,6 +1,7 @@
 import { attack, bigChord, blocked, buyGear, buyProtection, buyUpgrade, capacity, coreFloors, gates, hazardAt, hazards, instruments, instrumentsAt, isBoss, oxygenCost, payout, progression, depthOf, strikeDelay, upgradeKeys, upgrades, type Upgrade } from './progression.ts'
 import '@fontsource/jersey-10/latin-400.css'
 import '@fontsource-variable/nunito/index.css'
+import { engine, haptic, type PresetName } from 'vibration'
 import { advance, audioModes, bounty, cards, damage, dig, flag, maxRank, newProfile, rank, region, repair, reroll, restore, sandboxProfile, charges, hiddenClues, reading, restoreClue, scan, startRun, stash, stops, tools, type Card, type Profile, type Tool } from './game.ts'
 import { around, layout, mine } from './board.ts'
 import { createAudio, type Effect } from './audio.ts'
@@ -207,6 +208,16 @@ function sound(clip: Effect, rate = 1, volume = 1) {
   if (p.audio.effects && !document.hidden) void audio?.sound(clip, rate, volume)
 }
 
+// The engine also reports support on computers and iPads, which have no haptics. An iPhone can claim to be a Mac, so tell
+// it from an iPad by size.
+const canFeel = engine === 'vibrate' ? /Android/.test(navigator.userAgent)
+  : engine !== 'none' && Math.min(screen.width, screen.height) < 600
+// Call this while handling the tap. From iOS 26.5 an iPhone plays one light tick per tap whatever the preset, and none
+// for a hold.
+function feel(preset: PresetName) {
+  if (canFeel && p.audio.haptics) haptic(preset)
+}
+
 const sees = { plus: 'sees two tiles up, down, left and right', cross: 'sees two tiles along each diagonal' }
 
 function tile(i: number) {
@@ -278,6 +289,12 @@ document.addEventListener('click', event => {
   if (performance.now() > ignoreUntil) return
   event.preventDefault()
   event.stopImmediatePropagation()
+}, {capture:true})
+// Captured after the filter above and before the button's own handler, which may disable or redraw it.
+// Tiles are left to `act`, which knows whether the press did anything.
+document.addEventListener('click', event => {
+  // A scripted click comes from a press that was already felt.
+  if (event.isTrusted && (event.target as Element).closest('button:enabled:not([data-index])')) feel('selection')
 }, {capture:true})
 document.addEventListener('keydown', event => {
   if (event.repeat && event.key === 'Enter') event.preventDefault()
@@ -412,6 +429,7 @@ function act(i: number, asFlag: boolean) {
       notify(p.meta.gear[clue.tool] ? `${tool.gear} out of charges` : `Needs ${tool.gear} · See Upgrades`)
       return
     }
+    feel('light')
     sound('scan',1.25,0.65)
     render()
     return
@@ -425,6 +443,7 @@ function act(i: number, asFlag: boolean) {
     else if (!asFlag && r.cells[i] > 0) notify('Match the number with nearby flags')
     return
   }
+  feel('light')
   const opened = r.cover.flatMap((state, j) => state === 'open' && before[j] !== 'open' ? [j] : [])
   const spent = opened.find(j => r.cells[j] === mine)
   const struck = r.strikes > strikes
@@ -440,6 +459,8 @@ function act(i: number, asFlag: boolean) {
 
   function show() {
     if (hit) {
+      // Too late for the iPhone's one tick per tap: it would play on the next tap instead.
+      if (engine !== 'ios-relay') feel('error')
       if (hit === 'Sonar blocked the strike') sound('scan')
       else if (hit === 'Blast blocked') sound('blast',1.3,0.45)
       else sound(hit === 'Mine hit' ? 'blast' : 'rumble')
@@ -571,7 +592,9 @@ button('dig').onclick = () => { flagging = false; render() }
 button('flag').onclick = () => { flagging = true; render() }
 button('scan').onclick = () => {
   const before = [...r.cover]
+  const { hp } = r
   if (!scan(p)) return notify('Check your flags for a covered safe tile')
+  if (r.hp < hp) feel('error')
   sound(r.phase === 'play' ? 'scan' : r.phase === 'lost' ? 'rumble' : 'reward')
   finish()
   const revealed = r.cover.findIndex((state,i) => state !== before[i])
@@ -590,7 +613,15 @@ button('sound').onclick = () => {
       <input id="background" type="range">
       <label for="effects">Sound effects</label><output for="effects"></output>
       <input id="effects" type="range">
+      ${canFeel ? `<label for="haptics" data-vibration-ignore>Haptics</label>
+      <input id="haptics" type="checkbox" switch ${settings.haptics ? 'checked' : ''}>` : ''}
     </div>`)
+  dialog.querySelector('#haptics')?.addEventListener('change', () => {
+    settings.haptics = !settings.haptics
+    // An iPhone ticks for its native switch by itself.
+    if (engine === 'vibrate') feel('selection')
+    save()
+  })
   function refresh() {
     for (const mode of audioModes) button(mode).ariaPressed = String(settings.mode === mode)
     get('#background-label').textContent = settings.mode === 'ambience' ? 'Ambience volume' : 'Music volume'

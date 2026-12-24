@@ -150,6 +150,7 @@ test('save transfer keeps an active guardian board, paid gear and audio without 
   assert.ok(buyGear(p,instruments[0].floor))
   assert.ok(buyUpgrade(p,'health'))
   p.audio.mode = 'lantern2'
+  p.audio.haptics = false
   flag(p.run, p.run.cells.indexOf(mine))
   p.run.notice = 'Lifeline · Health restored'
   const code = saveCode(p)
@@ -160,10 +161,10 @@ test('save transfer keeps an active guardian board, paid gear and audio without 
   assert.throws(() => readSaveCode(saveCode(p)))
 })
 
-test('a save that used the removed Shuffle plays the default track and keeps its volumes', () => {
+test('a save from before haptics that used the removed Shuffle gets the defaults and keeps its volumes', () => {
   const p = sandbox(25)
   const old = { ...p, audio: { background: 30, effects: 40, mode: 'shuffle' } }
-  assert.deepEqual(readSaveCode(saveCode(old as unknown as Profile)).audio, { background: 30, effects: 40, mode: 'arcade' })
+  assert.deepEqual(readSaveCode(saveCode(old as unknown as Profile)).audio, { background: 30, effects: 40, mode: 'arcade', haptics: true })
 })
 
 test('save codes that would break or cheat the game are rejected', () => {
