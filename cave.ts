@@ -701,6 +701,10 @@ export function createCave(canvas: HTMLCanvasElement) {
     draw()
   }
   addEventListener('resize', refresh)
+  // On a phone the frame grows with the zoomed board. Without animation nothing else redraws what stands on it.
+  new ResizeObserver(() => {
+    if (ready && calm.matches) draw()
+  }).observe(document.querySelector('main .frame')!)
   void Promise.all(Object.values(art).map(img => img.decode())).then(() => {
     ready = true
     refresh()

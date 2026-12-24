@@ -159,14 +159,27 @@ h1 i:last-of-type { transform: rotate(180deg) }
 }
 #elevator svg { width: .56em }
 
+/* The window the board zooms and scrolls in. At zoom 1 the whole board fits, except in a tiny window. */
+#field {
+  height: calc(var(--rows) * var(--tile));
+  container-type: size;
+  display: grid;
+  overflow: auto;
+  scrollbar-width: none;
+  background: #131227;
+  box-shadow: 0 0 0 3px #100f21, 0 2px 0 4px #494564;
+  border-radius: 4px;
+}
+/* WebKit starts over at a scroll container, so the field needs its own. */
+body:not(.magnified) :is(main, header, #field) { touch-action: pan-x pan-y }
 #board {
+  --tile: calc(max(22px, min(100cqw / var(--cols), 100cqh / var(--rows))) * var(--zoom, 1));
+  width: calc(var(--cols) * var(--tile));
+  margin: auto;
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   grid-auto-rows: var(--tile);
-  background: #131227;
-  box-shadow: 0 0 0 3px #100f21, 0 2px 0 4px #494564;
-  border-radius: 4px;
   touch-action: manipulation;
   -webkit-touch-callout: none;
 }
@@ -314,7 +327,7 @@ h1 i:last-of-type { transform: rotate(180deg) }
   transition: opacity .12s;
 }
 #message.visible { opacity: 1 }
-.foot:has(+ .visible) { visibility: hidden }
+.foot:has(+ .visible) #hint { visibility: hidden }
 dialog {
   color: var(--cream);
   width: min(458px, 94vw);
@@ -632,7 +645,7 @@ body:has(#base:not([hidden])) :is(main,#menu) { display:none }
   color:#d5cdec;
 }
 #readings span { margin-right:auto }
-#readings button { padding:3px 7px 6px }
+#readings button { padding:3px 7px 6px; gap:.25em; white-space:nowrap }
 #board .tool15 { font-size:calc(var(--tile) * .58) }
 .tool10, .risk { color:var(--gold) }
 .tool15 { color:#ffa1d9 }
@@ -755,4 +768,74 @@ dialog:has(.stock-list) { width:min(580px,94vw); padding:22px }
   color: var(--cream);
   font-size: 16px;
   resize: vertical;
+}
+
+/* On a phone the game fills the screen: slim strips for the HUD, and the board gets the rest. */
+@media (max-width: 740px) and (not (min-aspect-ratio: 3/2)), (max-height: 500px) and (min-aspect-ratio: 3/2) {
+  header { padding: 5px 8px }
+  main { width: 100vw; height: 100dvh; padding: 0; display: flex; flex-direction: column; justify-content: end }
+  main > h1 { display: none }
+  main > .frame { padding: 0; min-height: 0; border-radius: 14px 14px 0 0; box-shadow: inset 0 3px #787098, 0 0 0 4px var(--ink) }
+  .status { height: 42px; padding: 2px 10px 0 }
+  #air { height: 34px; margin: 0; padding: 0 10px 3px }
+  #workshop { padding: 2px 10px 4px }
+  #strike:not([hidden]) { height: 24px; margin: 0; padding: 0 10px 3px }
+  #field { border-radius: 0; box-shadow: none; overscroll-behavior: none }
+  .tools { margin: 0; padding: 7px 8px 4px }
+  .foot { position: static; flex: none; height: auto; min-height: 25px; background: #27243f }
+  #hint { background: none; padding-bottom: 4px }
+  #message { bottom: 1px; padding-block: 0 2px; transform: translate(-50%,0) }
+  .foe { display: inline }
+}
+/* Here the guardian itself looks over the board. */
+@media (max-width: 740px) and (max-aspect-ratio: 4/5) {
+  .guardian .foe { display: none }
+}
+@media (max-width: 740px) and (not (min-aspect-ratio: 3/2)) {
+  .supplies { display: flex; padding-right: 10px }
+  #air { flex: 1; min-width: 0; padding-right: 5px; white-space: nowrap }
+  .supplies #readings { min-height: 0; margin: 0 0 3px }
+  #air progress { width: 0 }
+  #readings span { display: none }
+  main { padding-top: 48px }
+  main > .frame { display: flex; flex-direction: column }
+  main > .frame > * { flex: none }
+  /* As tall as the zoomed board, up to all the space there is. */
+  main #field { flex: 0 1 auto; min-height: 0; height: calc(100vw / var(--cols) * var(--rows) * var(--zoom, 1)) }
+}
+/* A tall phone has room for the name, until the board is zoomed. */
+@media (max-width: 740px) and (max-aspect-ratio: 1/2) {
+  main > h1 { display: block; flex: 0 9999 auto; min-height: 0; overflow: hidden; margin: 0; line-height: 1.5 }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 3/2) {
+  body:has(#base[hidden]) {
+    header { width: 290px }
+    .logo { display: none }
+    nav { flex: 1; gap: 3px; justify-content: space-between }
+    nav button { min-width: 30px }
+    #vault { min-width: 0; padding-inline: 4px; margin: 0; font-size: 20px }
+    #dev-mode { font-size: 0; padding: 10px 8px; margin-right: 4px }
+  }
+  main > .frame { height: 100%; display: grid; grid-template-columns: 290px 1fr; grid-template-rows: 48px repeat(3, auto) 1fr auto 44px; border-radius: 0; box-shadow: none }
+  main > .frame > * { grid-column: 1 }
+  .status { grid-row: 2 }
+  #elevator { position: static; translate: none; font-size: 20px; padding-inline: 5px }
+  .supplies { grid-row: 3 }
+  .supplies #readings { margin: 0; padding: 0 10px }
+  #strike { grid-row: 4 }
+  .tools { grid-row: 6; font-size: 20px }
+  main #field { grid-area: 1 / 2 / -1 / 3; height: auto }
+  .foot, #message { position: absolute; left: 0; bottom: 0; width: 290px }
+  .foot { min-height: 44px }
+  #hint { display: block; overflow: hidden; font-size: 15px; line-height: .95; padding-inline: 6px }
+  #message { transform: none; bottom: 6px; padding-block: 7px; white-space: normal }
+}
+@media (max-height: 300px) and (min-aspect-ratio: 3/2) {
+  main > .frame { grid-template-rows: 46px repeat(3, auto) 1fr auto 25px }
+  .status { height: 34px }
+  .tools { padding: 3px 8px }
+  .tools button { height: 38px }
+  .foot { min-height: 25px }
+  #hint { font-size: 14px; line-height: .85; padding-bottom: 0 }
+  #message { bottom: 0; padding-block: 1px 3px }
 }

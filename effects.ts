@@ -117,8 +117,9 @@ export function createEffects(canvas: HTMLCanvasElement) {
       const label = document.createElement('span')
       label.className = 'cost'
       label.innerHTML = text
-      label.style.left = r.left + r.width / 2 + 'px'
-      label.style.top = r.top + 'px'
+      // It is up to 80px wide and rises by about 60px. All of that must stay on screen.
+      label.style.left = Math.min(innerWidth - 44, Math.max(44, r.left + r.width / 2)) + 'px'
+      label.style.top = Math.max(r.top, 64) + 'px'
       document.body.append(label)
       label.animate([{ translate: '-50% -20%', scale: .5 }, { translate: '-50% -110%', scale: 1.2, offset: .15 }, { translate: '-50% -125%', scale: 1, opacity: 1, offset: .8 }, { translate: '-50% -150%', opacity: 0 }], { duration: calm.matches ? 1 : 1000, delay: calm.matches ? 0 : 130, fill: 'backwards' }).onfinish = () => label.remove()
     },

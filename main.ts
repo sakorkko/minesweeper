@@ -12,6 +12,7 @@ import { readSaveCode, saveCode } from './transfer.ts'
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const button = (id: string) => document.querySelector<HTMLButtonElement>('#' + id)!
 const board = get('#board')
+const field = get('#field')
 const dialog = document.querySelector('dialog')!
 const base = get('#base')
 const cave = createCave(document.querySelector<HTMLCanvasElement>('#cave')!)
@@ -315,6 +316,7 @@ function render(fresh = false, wait = 0) {
   if (fresh) {
     ignorePresses()
     flagging = false
+    setZoom(1)
     get('#message').classList.remove('visible')
   }
   const boss = isBoss(r.floor)
@@ -370,7 +372,7 @@ function render(fresh = false, wait = 0) {
   }
   const active = instrumentsAt(r.floor).filter(t => p.meta.gear[t.floor] !== 3)
   get('#readings').innerHTML = `<span>Depth ${depthOf(r.floor)} · ${(r.floor - 1) % 5 + 1}/5</span>` +
-    active.map(t => `<button class="tool${t.floor}" title="${t.hint} · ${t.gear}" aria-label="${t.gear}, ${charges(p,t.floor)} charges, open workshop">${t.symbol} ${active.length === 1 ? t.gear : ''} ×${charges(p,t.floor)}</button>`).join('')
+    active.map(t => `<button class="tool${t.floor}" title="${t.hint} · ${t.gear}" aria-label="${t.gear}, ${charges(p,t.floor)} charges, open workshop">${t.symbol} ${active.length === 1 ? `<span>${t.gear}</span>` : ''} ×${charges(p,t.floor)}</button>`).join('')
   get('#readings').onclick = event => {
     if ((event.target as Element).closest('button')) workshop('Gates')
   }
@@ -402,6 +404,7 @@ function render(fresh = false, wait = 0) {
 // Draw a turn that may have ended the floor. `lead` leaves time for a strike to land first.
 function finish(lead = 0) {
   if (r.phase === 'play') return render()
+  setZoom(1)
   const lost = r.phase === 'lost'
   const beaten = !lost && isBoss(r.floor)
   render(false, lead + (lost ? 1100 : beaten ? 1900 : 900))
@@ -453,7 +456,7 @@ function act(i: number, asFlag: boolean) {
   if (struck) {
     save()
     ignorePresses(effects.impact)
-    effects.strike(board, get('.frame'), hit === 'Sonar blocked the strike', cave.strike())
+    effects.strike(field, get('.frame'), hit === 'Sonar blocked the strike', cave.strike())
     setTimeout(show, effects.impact)
   } else show()
 
@@ -534,7 +537,8 @@ board.onpointerdown = event => {
     for (const j of [i, ...around(r,i)]) board.children[j].classList.add('seen')
   }, 250)
 }
-document.onpointerup = document.onpointercancel = () => {
+document.onpointerup = document.onpointercancel = stopLooking
+function stopLooking() {
   clearTimeout(lookTimer)
   board.classList.remove('looking')
   for (const cell of board.querySelectorAll('.seen')) cell.classList.remove('seen')
@@ -565,6 +569,50 @@ board.ontouchstart = event => {
     act(i, !flagging)
   }, 420)
 }
+
+// Pinching zooms the board inside its field, so the HUD stays in place. One finger scrolls the field.
+let zoom = 1
+function setZoom(value: number) {
+  zoom = value
+  field.style.setProperty('--zoom', String(zoom))
+}
+function measure(touches: TouchList) {
+  const [a, b] = [touches[0], touches[1]]
+  return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, gap: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }
+}
+// The spot on the board between the fingers, as a share of its size, stays between them.
+let pinch: { zoom: number, gap: number, x: number, y: number } | undefined
+// One of the fingers may land on the HUD, so the whole page listens.
+document.addEventListener('touchstart', event => {
+  pinch = undefined
+  if (event.touches.length < 2) return
+  clearTimeout(pressTimer)
+  stopLooking()
+  if (event.touches.length > 2 || r.phase !== 'play' || document.body.classList.contains('magnified')) return
+  if (![event.touches[0], event.touches[1]].some(touch => field.contains(touch.target as Element))) return
+  const { x, y, gap } = measure(event.touches)
+  const box = board.getBoundingClientRect()
+  pinch = { zoom, gap, x: (x - box.left) / box.width, y: (y - box.top) / box.height }
+})
+document.addEventListener('touchmove', event => {
+  if (!pinch || event.touches.length !== 2) return
+  if (event.cancelable) event.preventDefault()
+  const { x, y, gap } = measure(event.touches)
+  setZoom(Math.min(2, Math.max(1, pinch.zoom * gap / pinch.gap)))
+  const box = board.getBoundingClientRect()
+  field.scrollBy(box.left + pinch.x * box.width - x, box.top + pinch.y * box.height - y)
+}, {passive:false})
+for (const type of ['touchend', 'touchcancel']) document.addEventListener(type, () => {
+  if (zoom < 1.1) setZoom(1)
+  pinch = undefined
+})
+// The page itself can still be zoomed from a dialog. The game must then let a pinch zoom it back out.
+function checkPageZoom() {
+  document.body.classList.toggle('magnified', !!visualViewport && visualViewport.scale > 1.01)
+}
+visualViewport?.addEventListener('resize', checkPageZoom)
+// A reload can restore the page's zoom without a resize.
+addEventListener('pageshow', checkPageZoom)
 board.oncontextmenu = event => {
   event.preventDefault()
   if (touching || event.pointerType === 'touch') return
@@ -990,7 +1038,7 @@ button('help').onclick = () => {
   panel('How to play', `
   <div class="guide">
     <h3>Dig every safe tile</h3><p>A number counts the mines in the eight tiles around it. The opening is safe, and every board can be solved without guessing if you can read its clues.</p>
-    <h3>Flag and chord</h3><p>Right-click to flag a mine. On a phone, hold a tile. When the flags around a number match it, click the number to dig the rest. That is a chord. Spent mines count as flags. A wrong flag can cost hearts.</p>
+    <h3>Flag and chord</h3><p>Right-click to flag a mine. On a phone, hold a tile, and pinch to zoom the board. When the flags around a number match it, click the number to dig the rest. That is a chord. Spent mines count as flags. A wrong flag can cost hearts.</p>
     <h3>Combine two clues</h3><p>From depth ${depthOf(pairs)}, one number is not always enough. Compare two neighbours.</p>
     <div class="sample" role="img" aria-label="Three covered tiles A, B and C above the numbers 1, 2 and 1">
       <span class="rock">A</span><span class="rock">B</span><span class="rock">C</span>
